@@ -361,6 +361,12 @@
 
       <!-- Global Glass Pill Actions -->
       <div class="flex flex-wrap items-center gap-2.5">
+        <a href="./player.html" class="glass-pill-btn px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2" title="Zum Player mit deinen Wiedergabelisten">
+          ▶ Player
+        </a>
+        <button id="btnSaveToPlayer" disabled class="glass-pill-btn px-4 py-2 rounded-full text-xs font-medium disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2" title="Speichert die geladene Datei in der Player-Bibliothek (nur in diesem Browser)">
+          ＋ In Player speichern
+        </button>
         <button id="btnDemoTrack" class="glass-pill-btn px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2" title="Lädt einen synthetischen Studio-Beat zum sofortigen Testen">
           <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
@@ -885,6 +891,7 @@
     AudioCut Studio • Liquid Glass Web Audio DSP • 100% lokale Verarbeitung im Browser
   </footer>
 
+  <script src="./library.js"></script>
   <script>
 /**
  * AudioCut Studio – Audio-Engine & UI
@@ -1549,12 +1556,61 @@
       if (token !== loadToken) return;
       stopPlayback();
       clearVideoState();
+      setSourceFile(null);
       setLoadedBuffer(createDemoBuffer(audioCtx), 'Studio_Demo_Beat', 'Studio_Demo_Beat (synthetischer Test-Track)', 'Audio');
       await startPlayback();
       showToast('Demo-Track gestartet!', '🎹');
     } catch (err) {
       console.error(err);
       showToast('Audio konnte nicht gestartet werden.', '⚠️');
+    }
+  }
+
+  // Geladene Originaldatei, damit sie in die Player-Bibliothek übernommen werden kann
+  let sourceFile = null;
+  let sourceSaved = false;
+  function setSourceFile(file, alreadySaved = false) {
+    sourceFile = file;
+    sourceSaved = alreadySaved;
+    el.btnSaveToPlayer.disabled = !file || !window.AudioLibrary;
+  }
+
+  async function saveSourceToPlayer() {
+    if (!sourceFile || !window.AudioLibrary) return;
+    if (sourceSaved) {
+      showToast('Diese Datei ist schon in der Player-Bibliothek.', 'ℹ️');
+      return;
+    }
+    el.btnSaveToPlayer.disabled = true;
+    try {
+      await AudioLibrary.requestPersistence();
+      const { added } = await AudioLibrary.addFiles([sourceFile]);
+      if (!added.length) throw new Error('Dateityp nicht unterstützt');
+      sourceSaved = true;
+      AudioLibrary.notifyChange();
+      showToast('In der Player-Bibliothek gespeichert.', '🎶');
+    } catch (err) {
+      console.error(err);
+      showToast('Speichern im Player fehlgeschlagen (Speicher voll oder privater Modus?).', '⚠️');
+    } finally {
+      el.btnSaveToPlayer.disabled = !sourceFile;
+    }
+  }
+
+  // Aus dem Player geöffnet: index.html?track=<id>
+  async function openTrackFromLibrary() {
+    const id = new URLSearchParams(location.search).get('track');
+    if (!id || !window.AudioLibrary) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const [tracks, blob] = await Promise.all([AudioLibrary.listTracks(), AudioLibrary.getBlob(id)]);
+      const track = tracks.find(t => t.id === id);
+      if (!track || !blob) throw new Error('Titel nicht gefunden');
+      await handleMediaFile(new File([blob], track.name, { type: track.type || blob.type }));
+      if (sourceFile && sourceFile.name === track.name) sourceSaved = true;
+    } catch (err) {
+      console.error(err);
+      showToast('Der Titel aus dem Player konnte nicht geladen werden.', '⚠️');
     }
   }
 
@@ -1582,6 +1638,7 @@
         if (token !== loadToken) return;
       }
       handleMediaFile.stable = null;
+      setSourceFile(file);
       setLoadedBuffer(buffer, file.name.replace(/\.[^/.]+$/, '') || 'AudioCut_Studio', file.name,
         state.hasVideo ? 'Video + Audio' : 'Audio');
       const started = await startPlayback();
@@ -2525,6 +2582,8 @@
     showToast('Alle Regler wurden auf Standard zurückgesetzt.', '↺');
   });
   el.btnExportWav.addEventListener('click', exportWav);
+  el.btnSaveToPlayer.addEventListener('click', saveSourceToPlayer);
+  openTrackFromLibrary();
 })();
   </script>
 </body>

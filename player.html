@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AudioCut Player – Wiedergabelisten im Browser</title>
+  <meta name="description" content="Eigene Audio- und Videodateien hochladen und mit Wiedergabelisten abspielen. Alles bleibt auf deinem Gerät." />
+  <meta name="theme-color" content="#7d92a6" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232a3a50'/%3E%3Cpath d='M7 13v6M12 8v16M17 11v10M22 6v20M27 13v6' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+      color: #fff;
+      background-color: #8b9eb0;
+      -webkit-font-smoothing: antialiased;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+      padding-bottom: calc(132px + env(safe-area-inset-bottom));
+    }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: 0.45; }
+    [hidden] { display: none !important; }
+
+    .bg {
+      position: fixed; inset: 0; z-index: -1; overflow: hidden;
+      background:
+        radial-gradient(ellipse at 18% 12%, rgba(226, 236, 245, 0.92) 0%, rgba(164, 182, 198, 0.45) 38%, transparent 70%),
+        radial-gradient(ellipse at 82% 22%, rgba(205, 219, 232, 0.85) 0%, rgba(132, 152, 171, 0.4) 45%, transparent 75%),
+        radial-gradient(ellipse at 50% 95%, rgba(235, 231, 224, 0.9) 0%, rgba(188, 196, 204, 0.55) 45%, transparent 80%),
+        linear-gradient(160deg, #9fb2c4 0%, #7d92a6 42%, #8e9eab 72%, #c9c8c4 100%);
+    }
+
+    .panel {
+      background: linear-gradient(145deg, rgba(28, 38, 52, 0.50) 0%, rgba(42, 54, 72, 0.42) 55%, rgba(30, 41, 59, 0.48) 100%);
+      backdrop-filter: blur(32px) saturate(160%);
+      -webkit-backdrop-filter: blur(32px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.34), 0 4px 16px rgba(15, 23, 42, 0.16),
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.65), inset 0 -1px 1px rgba(255, 255, 255, 0.22);
+    }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 16px; border-radius: 999px;
+      font-size: 12px; font-weight: 500; text-decoration: none; color: #fff;
+      background: rgba(22, 32, 46, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.5);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 18px rgba(15, 23, 42, 0.16);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+      white-space: nowrap;
+    }
+    .pill:hover:not(:disabled) { background: rgba(34, 48, 68, 0.58); border-color: rgba(255, 255, 255, 0.78); }
+    .pill:active:not(:disabled) { transform: scale(0.96); }
+    .pill.active {
+      background: #fff; border-color: #fff; color: #0f172a; text-shadow: none; font-weight: 600;
+    }
+    .pill.small { padding: 5px 12px; font-size: 11px; }
+    .icon-btn {
+      width: 40px; height: 40px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+      background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.45); padding: 0;
+      font-size: 15px; transition: background 0.2s ease;
+    }
+    .icon-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.26); }
+    .icon-btn.on { background: #fff; color: #0f172a; text-shadow: none; }
+    .icon-btn.big { width: 52px; height: 52px; font-size: 20px; background: #fff; color: #0f172a; text-shadow: none; border-color: #fff; }
+
+    :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+    /* Kopfzeile */
+    header { padding: 12px 12px 0; }
+    .header-inner {
+      max-width: 1280px; margin: 0 auto; border-radius: 30px; padding: 16px 22px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand-badge {
+      width: 44px; height: 44px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
+      background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.55);
+    }
+    .brand h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: rgba(255, 255, 255, 0.9); }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+    /* Arbeitsbereich */
+    main {
+      max-width: 1280px; margin: 0 auto; padding: 20px 12px;
+      display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start;
+    }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+
+    aside { border-radius: 28px; padding: 18px; }
+    .side-title { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.85); margin: 4px 6px 10px; }
+    .nav-list { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .nav-item {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 14px; border-radius: 16px; text-align: left;
+      background: rgba(22, 32, 46, 0.32); border: 1px solid rgba(255, 255, 255, 0.28);
+      font-size: 13px; font-weight: 500;
+    }
+    .nav-item:hover { border-color: rgba(255, 255, 255, 0.6); }
+    .nav-item.active { background: #fff; color: #0f172a; text-shadow: none; border-color: #fff; font-weight: 600; }
+    .nav-item.drop-target { border-color: #fff; border-style: dashed; background: rgba(34, 48, 68, 0.72); }
+    .nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .count { font-size: 11px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+    .storage { font-size: 11px; color: rgba(255, 255, 255, 0.85); margin: 6px; line-height: 1.5; }
+
+    section.content { border-radius: 28px; padding: 20px; min-width: 0; }
+    .content-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .content-head h2 { margin: 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+    .content-head .sub { font-size: 12px; color: rgba(255, 255, 255, 0.85); margin-top: 2px; }
+    .search {
+      width: 100%; padding: 10px 16px; border-radius: 999px; margin-bottom: 12px;
+      background: rgba(15, 23, 42, 0.38); border: 1px solid rgba(255, 255, 255, 0.4); outline: none;
+    }
+    .search::placeholder { color: rgba(255, 255, 255, 0.7); }
+    .search:focus { border-color: #fff; }
+
+    .tracks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+    .track {
+      display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 14px; border: 1px solid transparent;
+      background: rgba(22, 31, 45, 0.28);
+    }
+    .track:hover { border-color: rgba(255, 255, 255, 0.4); background: rgba(22, 31, 45, 0.46); }
+    .track.playing { border-color: #fff; background: rgba(255, 255, 255, 0.2); }
+    .track.dragging { opacity: 0.4; }
+    .track.drag-over { border-top: 2px solid #fff; }
+    .track-num {
+      width: 34px; height: 34px; border-radius: 999px; border: none; background: transparent;
+      font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.85); padding: 0;
+    }
+    .track:hover .track-num, .track.playing .track-num { background: #fff; color: #0f172a; text-shadow: none; }
+    .track-main { min-width: 0; cursor: pointer; }
+    .track-title { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .track-meta { font-size: 11px; color: rgba(255, 255, 255, 0.78); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .track-dur { font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.85); }
+    .track-more { width: 34px; height: 34px; border-radius: 999px; border: 1px solid transparent; background: transparent; font-size: 16px; }
+    .track-more:hover { border-color: rgba(255, 255, 255, 0.5); }
+    [draggable="true"] { -webkit-user-drag: element; }
+
+    .empty {
+      text-align: center; padding: 48px 16px; border-radius: 22px;
+      border: 1.5px dashed rgba(255, 255, 255, 0.55); background: rgba(22, 31, 45, 0.25);
+    }
+    .empty h3 { margin: 0 0 6px; font-size: 16px; }
+    .empty p { margin: 0 0 16px; font-size: 13px; color: rgba(255, 255, 255, 0.88); }
+
+    /* Kontextmenü */
+    .menu {
+      position: fixed; z-index: 60; min-width: 230px; max-width: calc(100vw - 20px); max-height: 70vh; overflow-y: auto;
+      border-radius: 18px; padding: 6px; background: rgba(20, 29, 42, 0.92);
+    }
+    .menu button {
+      display: block; width: 100%; text-align: left; padding: 9px 12px; border-radius: 12px;
+      background: transparent; border: none; font-size: 13px;
+    }
+    .menu button:hover:not(:disabled), .menu button:focus-visible { background: rgba(255, 255, 255, 0.16); }
+    .menu .danger { color: #fca5a5; }
+    .menu hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.2); margin: 5px 4px; }
+    .menu .label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.75; padding: 6px 12px 2px; }
+
+    /* Player-Leiste */
+    .player {
+      position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 50;
+      max-width: 1280px; margin: 0 auto; border-radius: 26px; padding: 12px 18px;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px;
+    }
+    .now { min-width: 0; }
+    .now-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .now-sub { font-size: 11px; color: rgba(255, 255, 255, 0.82); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .transport { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: min(460px, 60vw); }
+    .transport-buttons { display: flex; align-items: center; gap: 10px; }
+    .seek-row { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .seek-row input { flex: 1; }
+    .extras { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+    .extras input { width: 110px; }
+    @media (max-width: 760px) {
+      .toast { bottom: calc(210px + env(safe-area-inset-bottom)); }
+      .header-inner { padding: 14px 16px; gap: 10px; }
+      .brand p { display: none; }
+      .brand h1 { font-size: 19px; }
+      .actions { gap: 6px; }
+      .pill { padding: 7px 12px; }
+      body { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
+      .player { grid-template-columns: 1fr; gap: 8px; padding: 12px 14px; }
+      .transport { min-width: 0; }
+      .extras { justify-content: center; }
+    }
+
+    input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; height: 22px; margin: 0; }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px; border-radius: 999px; background: rgba(15, 23, 42, 0.48); border: 1px solid rgba(255, 255, 255, 0.38);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%; margin-top: -6px;
+      background: #fff; border: none; box-shadow: 0 3px 10px rgba(15, 23, 42, 0.42);
+    }
+    input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: rgba(15, 23, 42, 0.48); border: 1px solid rgba(255, 255, 255, 0.38); }
+    input[type="range"]::-moz-range-thumb { height: 15px; width: 15px; border-radius: 50%; background: #fff; border: none; }
+
+    /* Drag & Drop, Fortschritt, Hinweise */
+    .drop-overlay {
+      position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
+      background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+    .drop-overlay div { border: 2px dashed #fff; border-radius: 28px; padding: 40px 48px; font-size: 18px; font-weight: 600; text-align: center; }
+    .toast {
+      position: fixed; bottom: calc(150px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 80;
+      border-radius: 22px; padding: 12px 18px; font-size: 13px; font-weight: 600; max-width: calc(100vw - 32px);
+    }
+    .progress { height: 6px; border-radius: 999px; background: rgba(15, 23, 42, 0.45); overflow: hidden; margin-top: 8px; }
+    .progress div { height: 100%; width: 0; background: #fff; transition: width 0.2s ease; }
+
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <div class="bg" aria-hidden="true"></div>
+
+  <header>
+    <div class="header-inner panel">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1>AudioCut Player</h1>
+          <p>Eigene Dateien • Wiedergabelisten • bleibt auf deinem Gerät</p>
+        </div>
+      </div>
+      <nav class="actions" aria-label="Bereiche">
+        <a class="pill" href="./index.html">🎚 Editor</a>
+        <a class="pill active" href="./player.html" aria-current="page">▶ Player</a>
+        <button id="btnUploadFiles" class="pill" type="button">⬆ Dateien hochladen</button>
+        <button id="btnUploadFolder" class="pill" type="button" title="Lädt alle Audio-/Videodateien eines Ordners und legt eine Wiedergabeliste dafür an">📁 Ordner hochladen</button>
+      </nav>
+      <input id="fileInput" type="file" multiple accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.mp4,.mov,.mkv" hidden />
+      <input id="folderInput" type="file" multiple webkitdirectory hidden />
+    </div>
+  </header>
+
+  <main>
+    <aside class="panel" aria-label="Bibliothek und Wiedergabelisten">
+      <div class="side-title">Bibliothek</div>
+      <ul class="nav-list">
+        <li><button id="navLibrary" class="nav-item" type="button"><span class="nav-name">🎵 Alle Titel</span><span id="libraryCount" class="count">0</span></button></li>
+      </ul>
+      <div class="side-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>Wiedergabelisten</span>
+        <button id="btnNewPlaylist" class="pill small" type="button">＋ Neu</button>
+      </div>
+      <ul id="playlistNav" class="nav-list"></ul>
+      <div id="uploadStatus" class="storage" hidden>
+        <span id="uploadText"></span>
+        <div class="progress"><div id="uploadBar"></div></div>
+      </div>
+      <div id="storageInfo" class="storage"></div>
+    </aside>
+
+    <section class="content panel" aria-live="polite">
+      <div class="content-head">
+        <div>
+          <h2 id="viewTitle">Alle Titel</h2>
+          <div id="viewSub" class="sub"></div>
+        </div>
+        <div class="actions">
+          <button id="btnPlayAll" class="pill active" type="button">▶ Alle abspielen</button>
+          <button id="btnShuffleAll" class="pill" type="button">🔀 Zufällig</button>
+          <button id="btnRenamePlaylist" class="pill" type="button" hidden>✎ Umbenennen</button>
+          <button id="btnDeletePlaylist" class="pill" type="button" hidden>🗑 Liste löschen</button>
+        </div>
+      </div>
+      <input id="searchInput" class="search" type="search" placeholder="Suchen nach Titel oder Ordner…" aria-label="Titel suchen" />
+      <ul id="trackList" class="tracks"></ul>
+      <div id="emptyState" class="empty" hidden>
+        <h3 id="emptyTitle">Noch keine Titel</h3>
+        <p id="emptyText">Lade Audio- oder Videodateien hoch oder ziehe sie einfach hierher. Sie werden nur in diesem Browser gespeichert.</p>
+        <button id="btnEmptyUpload" class="pill active" type="button">⬆ Dateien hochladen</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="trackMenu" class="menu panel" role="menu" hidden></div>
+
+  <div class="player panel" role="region" aria-label="Player">
+    <div class="now">
+      <div id="nowTitle" class="now-title">Nichts ausgewählt</div>
+      <div id="nowSub" class="now-sub">Wähle einen Titel aus deiner Bibliothek</div>
+    </div>
+    <div class="transport">
+      <div class="transport-buttons">
+        <button id="btnShuffle" class="icon-btn" type="button" aria-pressed="false" title="Zufallswiedergabe">🔀</button>
+        <button id="btnPrev" class="icon-btn" type="button" title="Vorheriger Titel" aria-label="Vorheriger Titel">⏮</button>
+        <button id="btnPlay" class="icon-btn big" type="button" title="Abspielen / Pause" aria-label="Abspielen">▶</button>
+        <button id="btnNext" class="icon-btn" type="button" title="Nächster Titel" aria-label="Nächster Titel">⏭</button>
+        <button id="btnRepeat" class="icon-btn" type="button" title="Wiederholen: aus">🔁</button>
+      </div>
+      <div class="seek-row">
+        <span id="timeCurrent">0:00</span>
+        <input id="seekSlider" type="range" min="0" max="1000" value="0" step="1" aria-label="Position" />
+        <span id="timeTotal">0:00</span>
+      </div>
+    </div>
+    <div class="extras">
+      <button id="btnMute" class="icon-btn" type="button" title="Stumm" aria-label="Stumm">🔊</button>
+      <input id="volumeSlider" type="range" min="0" max="100" value="100" aria-label="Lautstärke" />
+    </div>
+  </div>
+
+  <div id="dropOverlay" class="drop-overlay" hidden><div>Dateien hier ablegen<br /><small style="font-weight:500;font-size:13px;">werden in deiner Bibliothek gespeichert</small></div></div>
+  <div id="toast" class="toast panel" role="status" hidden></div>
+
+  <audio id="audio" preload="auto"></audio>
+
+  <script src="./library.js"></script>
+  <script>
+(() => {
+  'use strict';
+  const Lib = window.AudioLibrary;
+  const $ = id => document.getElementById(id);
+  const audio = $('audio');
+  const STORE_KEY = 'audiocut-player-state';
+
+  const state = {
+    tracks: new Map(),       // id → Titel
+    order: [],               // Reihenfolge der Bibliothek
+    playlists: [],
+    view: 'library',         // 'library' oder ID einer Wiedergabeliste
+    search: '',
+    queue: [],               // Titel-IDs der laufenden Warteschlange
+    queueName: '',
+    order2: [],              // Abspielreihenfolge (Indizes in queue)
+    pos: -1,                 // Position in order2
+    currentId: null,
+    shuffle: false,
+    repeat: 'off',           // off | all | one
+    errorStreak: 0
+  };
+  let currentUrl = null;
+
+  // ---------------------------------------------------------------------
+  // Hilfsfunktionen
+  // ---------------------------------------------------------------------
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+  }
+  function fmtSize(bytes) {
+    if (!bytes) return '0 MB';
+    if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
+    return `${(bytes / 1e6).toFixed(1)} MB`;
+  }
+  let toastTimer = 0;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 3800);
+  }
+  function shuffled(n, first) {
+    const a = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    if (first != null) {
+      const k = a.indexOf(first);
+      if (k > 0) [a[0], a[k]] = [a[k], a[0]];
+    }
+    return a;
+  }
+  const currentPlaylist = () => state.playlists.find(p => p.id === state.view) || null;
+
+  // ---------------------------------------------------------------------
+  // Daten laden
+  // ---------------------------------------------------------------------
+  async function reload() {
+    const [tracks, playlists] = await Promise.all([Lib.listTracks(), Lib.listPlaylists()]);
+    state.tracks = new Map(tracks.map(t => [t.id, t]));
+    state.order = tracks.map(t => t.id);
+    state.playlists = playlists;
+    if (state.view !== 'library' && !currentPlaylist()) state.view = 'library';
+    // Gelöschte Titel aus der Warteschlange entfernen
+    if (state.queue.some(id => !state.tracks.has(id))) {
+      const keep = state.queue.filter(id => state.tracks.has(id));
+      const cur = state.currentId;
+      setQueue(keep, state.queueName, keep.indexOf(cur));
+      if (cur && !state.tracks.has(cur)) stopAndClear();
+    }
+    render();
+    updateStorageInfo();
+  }
+
+  async function updateStorageInfo() {
+    let total = 0;
+    state.tracks.forEach(t => { total += t.size || 0; });
+    let text = `${state.tracks.size} Titel • ${fmtSize(total)} gespeichert`;
+    const est = await Lib.storageEstimate();
+    if (est && est.quota) text += ` • frei ca. ${fmtSize(est.quota - (est.usage || 0))}`;
+    $('storageInfo').textContent = text;
+  }
+
+  // ---------------------------------------------------------------------
+  // Darstellung
+  // ---------------------------------------------------------------------
+  function viewTrackIds() {
+    const pl = currentPlaylist();
+    const ids = (pl ? pl.trackIds : state.order).filter(id => state.tracks.has(id));
+    const q = state.search.trim().toLowerCase();
+    if (!q) return ids;
+    return ids.filter(id => {
+      const t = state.tracks.get(id);
+      return `${t.title} ${t.name} ${t.folder}`.toLowerCase().includes(q);
+    });
+  }
+
+  function render() {
+    renderNav();
+    renderTracks();
+  }
+
+  function renderNav() {
+    $('libraryCount').textContent = state.tracks.size;
+    $('navLibrary').classList.toggle('active', state.view === 'library');
+    const nav = $('playlistNav');
+    nav.textContent = '';
+    if (!state.playlists.length) {
+      const li = document.createElement('li');
+      li.className = 'storage';
+      li.textContent = 'Noch keine Wiedergabeliste. Lege eine an oder lade einen Ordner hoch.';
+      nav.appendChild(li);
+    }
+    state.playlists.forEach(pl => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nav-item' + (state.view === pl.id ? ' active' : '');
+      const name = document.createElement('span');
+      name.className = 'nav-name';
+      name.textContent = `🎶 ${pl.name}`;
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = pl.trackIds.filter(id => state.tracks.has(id)).length;
+      b.append(name, count);
+      b.addEventListener('click', () => setView(pl.id));
+      // Titel per Drag & Drop auf eine Liste ziehen
+      b.addEventListener('dragover', e => {
+        if (!dragId) return;
+        e.preventDefault();
+        b.classList.add('drop-target');
+      });
+      b.addEventListener('dragleave', () => b.classList.remove('drop-target'));
+      b.addEventListener('drop', e => {
+        b.classList.remove('drop-target');
+        if (!dragId) return;
+        e.preventDefault();
+        addToPlaylist(pl.id, [dragId]);
+      });
+      li.appendChild(b);
+      nav.appendChild(li);
+    });
+  }
+
+  let dragId = null;
+
+  function renderTracks() {
+    const pl = currentPlaylist();
+    const ids = viewTrackIds();
+    const allIds = pl ? pl.trackIds.filter(id => state.tracks.has(id)) : state.order;
+    $('viewTitle').textContent = pl ? pl.name : 'Alle Titel';
+    const dur = allIds.reduce((s, id) => s + (state.tracks.get(id).duration || 0), 0);
+    $('viewSub').textContent = `${allIds.length} Titel • ${fmtTime(dur)}` + (pl ? ' • Reihenfolge per Ziehen ändern' : '');
+    $('btnRenamePlaylist').hidden = !pl;
+    $('btnDeletePlaylist').hidden = !pl;
+    $('btnPlayAll').disabled = !ids.length;
+    $('btnShuffleAll').disabled = !ids.length;
+
+    const list = $('trackList');
+    list.textContent = '';
+    const empty = $('emptyState');
+    empty.hidden = ids.length > 0;
+    if (!ids.length) {
+      if (state.search && allIds.length) {
+        $('emptyTitle').textContent = 'Keine Treffer';
+        $('emptyText').textContent = 'Kein Titel passt zu deiner Suche.';
+        $('btnEmptyUpload').hidden = true;
+      } else if (pl) {
+        $('emptyTitle').textContent = 'Diese Liste ist leer';
+        $('emptyText').textContent = 'Lade hier Dateien hoch (sie landen direkt in dieser Liste) oder füge Titel aus „Alle Titel“ über ⋯ hinzu bzw. ziehe sie auf die Liste links.';
+        $('btnEmptyUpload').hidden = false;
+      } else {
+        $('emptyTitle').textContent = 'Noch keine Titel';
+        $('emptyText').textContent = 'Lade Audio- oder Videodateien hoch oder ziehe sie einfach hierher. Sie werden nur in diesem Browser gespeichert.';
+        $('btnEmptyUpload').hidden = false;
+      }
+      return;
+    }
+
+    const canReorder = !!pl && !state.search;
+    const frag = document.createDocumentFragment();
+    ids.forEach((id, idx) => {
+      const t = state.tracks.get(id);
+      const li = document.createElement('li');
+      li.className = 'track' + (id === state.currentId ? ' playing' : '');
+      li.dataset.id = id;
+      li.draggable = true;
+
+      const num = document.createElement('button');
+      num.type = 'button';
+      num.className = 'track-num';
+      num.textContent = id === state.currentId && !audio.paused ? '❚❚' : String(idx + 1);
+      num.setAttribute('aria-label', `${t.title} abspielen`);
+      num.addEventListener('click', () => playFromView(idx));
+
+      const main = document.createElement('div');
+      main.className = 'track-main';
+      const title = document.createElement('div');
+      title.className = 'track-title';
+      title.textContent = t.title;
+      const meta = document.createElement('div');
+      meta.className = 'track-meta';
+      meta.textContent = [t.folder, t.name, fmtSize(t.size)].filter(Boolean).join(' • ');
+      main.append(title, meta);
+      main.addEventListener('click', () => playFromView(idx));
+
+      const d = document.createElement('span');
+      d.className = 'track-dur';
+      d.textContent = t.duration ? fmtTime(t.duration) : '–';
+
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'track-more';
+      more.textContent = '⋯';
+      more.setAttribute('aria-label', `Optionen für ${t.title}`);
+      more.setAttribute('aria-haspopup', 'menu');
+      more.addEventListener('click', e => { e.stopPropagation(); openMenu(more, id); });
+
+      li.append(num, main, d, more);
+
+      li.addEventListener('dragstart', e => {
+        dragId = id;
+        li.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'copyMove';
+        e.dataTransfer.setData('text/plain', t.title);
+      });
+      li.addEventListener('dragend', () => {
+        dragId = null;
+        li.classList.remove('dragging');
+        list.querySelectorAll('.drag-over').forEach(n => n.classList.remove('drag-over'));
+      });
+      if (canReorder) {
+        li.addEventListener('dragover', e => {
+          if (!dragId || dragId === id) return;
+          e.preventDefault();
+          li.classList.add('drag-over');
+        });
+        li.addEventListener('dragleave', () => li.classList.remove('drag-over'));
+        li.addEventListener('drop', e => {
+          li.classList.remove('drag-over');
+          if (!dragId || dragId === id) return;
+          e.preventDefault();
+          e.stopPropagation();
+          moveInPlaylist(pl, dragId, pl.trackIds.indexOf(id));
+        });
+      }
+      frag.appendChild(li);
+    });
+    list.appendChild(frag);
+  }
+
+  function setView(view) {
+    state.view = view;
+    state.search = '';
+    $('searchInput').value = '';
+    closeMenu();
+    render();
+    saveState();
+  }
+
+  // ---------------------------------------------------------------------
+  // Wiedergabelisten
+  // ---------------------------------------------------------------------
+  async function newPlaylist(initialIds = []) {
+    const name = (prompt('Name der neuen Wiedergabeliste:', `Liste ${state.playlists.length + 1}`) || '').trim();
+    if (!name) return null;
+    const pl = await Lib.createPlaylist(name);
+    if (initialIds.length) {
+      pl.trackIds = initialIds.slice();
+      await Lib.savePlaylist(pl);
+    }
+    await changed();
+    toast(`Wiedergabeliste „${name}“ angelegt`);
+    return pl;
+  }
+
+  async function addToPlaylist(plId, ids) {
+    const pl = state.playlists.find(p => p.id === plId);
+    if (!pl) return;
+    const fresh = ids.filter(id => !pl.trackIds.includes(id));
+    if (!fresh.length) {
+      toast(`Schon in „${pl.name}“ enthalten`);
+      return;
+    }
+    await Lib.savePlaylist({ ...pl, trackIds: pl.trackIds.concat(fresh) });
+    await changed();
+    toast(`${fresh.length === 1 ? '1 Titel' : `${fresh.length} Titel`} zu „${pl.name}“ hinzugefügt`);
+  }
+
+  async function removeFromPlaylist(pl, id) {
+    await Lib.savePlaylist({ ...pl, trackIds: pl.trackIds.filter(x => x !== id) });
+    await changed();
+  }
+
+  async function moveInPlaylist(pl, id, toIndex) {
+    const ids = pl.trackIds.slice();
+    const from = ids.indexOf(id);
+    if (from < 0 || toIndex < 0 || from === toIndex) return;
+    ids.splice(from, 1);
+    ids.splice(toIndex, 0, id);
+    await Lib.savePlaylist({ ...pl, trackIds: ids });
+    await changed();
+  }
+
+  async function renamePlaylist() {
+    const pl = currentPlaylist();
+    if (!pl) return;
+    const name = (prompt('Neuer Name:', pl.name) || '').trim();
+    if (!name || name === pl.name) return;
+    await Lib.savePlaylist({ ...pl, name });
+    await changed();
+  }
+
+  async function deletePlaylist() {
+    const pl = currentPlaylist();
+    if (!pl) return;
+    if (!confirm(`Wiedergabeliste „${pl.name}“ löschen?\nDie Titel bleiben in deiner Bibliothek.`)) return;
+    await Lib.deletePlaylist(pl.id);
+    state.view = 'library';
+    await changed();
+  }
+
+  async function deleteTrack(id) {
+    const t = state.tracks.get(id);
+    if (!t || !confirm(`„${t.title}“ endgültig aus der Bibliothek löschen?\nEr wird auch aus allen Wiedergabelisten entfernt.`)) return;
+    await Lib.deleteTracks([id]);
+    await changed();
+    toast('Titel gelöscht');
+  }
+
+  async function changed() {
+    await reload();
+    Lib.notifyChange();
+  }
+
+  // ---------------------------------------------------------------------
+  // Kontextmenü pro Titel
+  // ---------------------------------------------------------------------
+  const menu = $('trackMenu');
+  let menuAnchor = null;
+
+  function menuItem(label, fn, cls) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.addEventListener('click', () => { closeMenu(); fn(); });
+    return b;
+  }
+  function menuLabel(text) {
+    const d = document.createElement('div');
+    d.className = 'label';
+    d.textContent = text;
+    return d;
+  }
+
+  function openMenu(anchor, id) {
+    if (menuAnchor === anchor) { closeMenu(); return; }
+    const pl = currentPlaylist();
+    menu.textContent = '';
+    menu.append(
+      menuItem('▶ Jetzt abspielen', () => playFromView(viewTrackIds().indexOf(id))),
+      menuItem('⏭ Als Nächstes abspielen', () => playNext(id)),
+      menuItem('🎚 Im Editor bearbeiten', () => { location.href = `./index.html?track=${encodeURIComponent(id)}`; })
+    );
+    menu.appendChild(document.createElement('hr'));
+    menu.appendChild(menuLabel('Zu Wiedergabeliste hinzufügen'));
+    state.playlists.filter(p => !pl || p.id !== pl.id).forEach(p => {
+      const has = p.trackIds.includes(id);
+      const b = menuItem(`${has ? '✓' : '＋'} ${p.name}`, () => addToPlaylist(p.id, [id]));
+      b.disabled = has;
+      menu.appendChild(b);
+    });
+    menu.appendChild(menuItem('＋ Neue Wiedergabeliste…', () => newPlaylist([id])));
+    if (pl) {
+      const i = pl.trackIds.indexOf(id);
+      menu.appendChild(document.createElement('hr'));
+      const up = menuItem('↑ Nach oben', () => moveInPlaylist(pl, id, i - 1));
+      up.disabled = i <= 0;
+      const down = menuItem('↓ Nach unten', () => moveInPlaylist(pl, id, i + 1));
+      down.disabled = i >= pl.trackIds.length - 1;
+      menu.append(up, down, menuItem('✕ Aus dieser Liste entfernen', () => removeFromPlaylist(pl, id)));
+    }
+    menu.appendChild(document.createElement('hr'));
+    menu.appendChild(menuItem('🗑 Aus Bibliothek löschen', () => deleteTrack(id), 'danger'));
+
+    menu.hidden = false;
+    menuAnchor = anchor;
+    const r = anchor.getBoundingClientRect();
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    let left = Math.min(r.right - mw, window.innerWidth - mw - 10);
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 10) top = Math.max(10, r.top - mh - 6);
+    menu.style.left = `${Math.max(10, left)}px`;
+    menu.style.top = `${top}px`;
+    const first = menu.querySelector('button:not(:disabled)');
+    if (first) first.focus();
+  }
+  function closeMenu() {
+    menu.hidden = true;
+    menuAnchor = null;
+  }
+  document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+  window.addEventListener('scroll', closeMenu, { passive: true });
+  window.addEventListener('resize', closeMenu);
+
+  // ---------------------------------------------------------------------
+  // Hochladen
+  // ---------------------------------------------------------------------
+  let uploading = false;
+
+  async function upload(files, { asFolder = false } = {}) {
+    if (uploading) { toast('Bitte warten, bis der laufende Upload fertig ist.'); return; }
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    if (!list.some(Lib.isMediaFile)) { toast('Keine Audio- oder Videodateien gefunden.'); return; }
+
+    uploading = true;
+    const status = $('uploadStatus');
+    status.hidden = false;
+    $('uploadBar').style.width = '0%';
+    $('uploadText').textContent = 'Speichere Dateien…';
+    try {
+      await Lib.requestPersistence();
+      const { added, skipped } = await Lib.addFiles(list, (done, total) => {
+        $('uploadText').textContent = `Speichere ${done} von ${total}…`;
+        $('uploadBar').style.width = `${Math.round((done / total) * 100)}%`;
+      });
+      const ids = added.map(t => t.id);
+
+      // Ordner → eigene Wiedergabeliste; sonst in die gerade offene Liste
+      let target = currentPlaylist();
+      if (asFolder && ids.length) {
+        const folder = (added[0].folder || '').split('/')[0] || 'Neuer Ordner';
+        const pl = await Lib.createPlaylist(folder);
+        pl.trackIds = ids;
+        await Lib.savePlaylist(pl);
+        state.view = pl.id;
+        target = null;
+      } else if (target && ids.length) {
+        await Lib.savePlaylist({ ...target, trackIds: target.trackIds.concat(ids) });
+      }
+      await changed();
+      let msg = `${ids.length === 1 ? '1 Titel' : `${ids.length} Titel`} gespeichert`;
+      if (asFolder && ids.length) msg += ` – Wiedergabeliste „${currentPlaylist()?.name}“ angelegt`;
+      else if (target) msg += ` und zu „${target.name}“ hinzugefügt`;
+      if (skipped) msg += ` (${skipped} andere Datei${skipped === 1 ? '' : 'en'} übersprungen)`;
+      toast(msg);
+    } catch (err) {
+      console.error(err);
+      const full = err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''));
+      toast(full ? 'Speicher voll: Der Browser erlaubt nicht mehr Daten. Lösche alte Titel.' : 'Fehler beim Speichern der Dateien.');
+      await reload();
+    } finally {
+      uploading = false;
+      status.hidden = true;
+    }
+  }
+
+  $('btnUploadFiles').addEventListener('click', () => $('fileInput').click());
+  $('btnEmptyUpload').addEventListener('click', () => $('fileInput').click());
+  $('btnUploadFolder').addEventListener('click', () => $('folderInput').click());
+  $('fileInput').addEventListener('change', e => { const f = e.target.files; upload(f).finally(() => { e.target.value = ''; }); });
+  $('folderInput').addEventListener('change', e => { const f = e.target.files; upload(f, { asFolder: true }).finally(() => { e.target.value = ''; }); });
+
+  // Dateien von außen ins Fenster ziehen
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+  let dragDepth = 0;
+  window.addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; $('dropOverlay').hidden = false; } });
+  window.addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; $('dropOverlay').hidden = true; } });
+  window.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    $('dropOverlay').hidden = true;
+    upload(e.dataTransfer.files);
+  });
+
+  // ---------------------------------------------------------------------
+  // Wiedergabe
+  // ---------------------------------------------------------------------
+  function setQueue(ids, name, startIndex) {
+    state.queue = ids.slice();
+    state.queueName = name;
+    state.order2 = state.shuffle ? shuffled(ids.length, startIndex >= 0 ? startIndex : null) : ids.map((_, i) => i);
+    state.pos = startIndex >= 0 ? state.order2.indexOf(startIndex) : -1;
+  }
+
+  function playFromView(index, forceShuffle) {
+    const ids = viewTrackIds();
+    if (!ids.length || index < 0) return;
+    if (forceShuffle) setShuffle(true, false);
+    const pl = currentPlaylist();
+    setQueue(ids, pl ? pl.name : 'Alle Titel', forceShuffle ? Math.floor(Math.random() * ids.length) : index);
+    loadCurrent(true);
+  }
+
+  function playNext(id) {
+    if (!state.queue.length || state.pos < 0) {
+      setQueue([id], 'Warteschlange', 0);
+      loadCurrent(true);
+      return;
+    }
+    state.queue.push(id);
+    state.order2.splice(state.pos + 1, 0, state.queue.length - 1);
+    toast('Wird als Nächstes abgespielt');
+    saveState();
+  }
+
+  async function loadCurrent(autoplay, startTime = 0) {
+    const id = state.queue[state.order2[state.pos]];
+    const track = id && state.tracks.get(id);
+    if (!track) { stopAndClear(); return; }
+    const blob = await Lib.getBlob(id);
+    // Inzwischen wurde schon ein anderer Titel gewählt?
+    if (state.queue[state.order2[state.pos]] !== id) return;
+    if (!blob) { onTrackError(); return; }
+
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentUrl = URL.createObjectURL(blob);
+    state.currentId = id;
+    audio.src = currentUrl;
+    if (startTime > 0) {
+      audio.addEventListener('loadedmetadata', () => {
+        audio.currentTime = Math.min(startTime, Math.max(0, (audio.duration || 0) - 1));
+      }, { once: true });
+    }
+    updateNowPlaying();
+    renderTracks();
+    saveState();
+    if (autoplay) {
+      try {
+        await audio.play();
+      } catch (e) {
+        if (e && e.name === 'NotAllowedError') toast('Zum Starten auf ▶ tippen.');
+      }
+    }
+  }
+
+  function onTrackError() {
+    state.errorStreak++;
+    const t = state.tracks.get(state.currentId);
+    toast(`„${t ? t.title : 'Titel'}“ kann in diesem Browser nicht abgespielt werden – überspringe.`);
+    if (state.errorStreak >= state.queue.length) {
+      state.errorStreak = 0;
+      audio.pause();
+      return;
+    }
+    setTimeout(() => next(true), 600);
+  }
+
+  function next(auto = false) {
+    if (!state.queue.length) return;
+    if (state.pos < state.order2.length - 1) {
+      state.pos++;
+    } else if (state.repeat === 'all') {
+      if (state.shuffle) state.order2 = shuffled(state.queue.length);
+      state.pos = 0;
+    } else {
+      // Ende der Warteschlange: automatisch → anhalten, per Taste → nichts tun
+      if (auto) {
+        audio.pause();
+        audio.currentTime = 0;
+        updatePlayButton();
+      }
+      return;
+    }
+    loadCurrent(true);
+  }
+
+  function prev() {
+    if (!state.queue.length) return;
+    if (audio.currentTime > 3 || state.pos <= 0) {
+      audio.currentTime = 0;
+      return;
+    }
+    state.pos--;
+    loadCurrent(true);
+  }
+
+  function togglePlay() {
+    if (!state.currentId) {
+      const ids = viewTrackIds();
+      if (ids.length) playFromView(0);
+      return;
+    }
+    if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+  }
+
+  function stopAndClear() {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    if (currentUrl) { URL.revokeObjectURL(currentUrl); currentUrl = null; }
+    state.currentId = null;
+    state.pos = -1;
+    updateNowPlaying();
+    updatePlayButton();
+  }
+
+  function setShuffle(on, announce = true) {
+    state.shuffle = on;
+    $('btnShuffle').classList.toggle('on', on);
+    $('btnShuffle').setAttribute('aria-pressed', String(on));
+    if (state.queue.length) {
+      const curIdx = state.pos >= 0 ? state.order2[state.pos] : -1;
+      state.order2 = on ? shuffled(state.queue.length, curIdx >= 0 ? curIdx : null) : state.queue.map((_, i) => i);
+      state.pos = curIdx >= 0 ? state.order2.indexOf(curIdx) : -1;
+    }
+    if (announce) toast(on ? 'Zufallswiedergabe an' : 'Zufallswiedergabe aus');
+    saveState();
+  }
+
+  function setRepeat(mode) {
+    state.repeat = mode;
+    const b = $('btnRepeat');
+    b.textContent = mode === 'one' ? '🔂' : '🔁';
+    b.classList.toggle('on', mode !== 'off');
+    b.title = `Wiederholen: ${mode === 'off' ? 'aus' : mode === 'all' ? 'alle' : 'ein Titel'}`;
+    audio.loop = mode === 'one';
+    saveState();
+  }
+
+  function updateNowPlaying() {
+    const t = state.tracks.get(state.currentId);
+    $('nowTitle').textContent = t ? t.title : 'Nichts ausgewählt';
+    $('nowSub').textContent = t ? [state.queueName, t.folder].filter(Boolean).join(' • ') : 'Wähle einen Titel aus deiner Bibliothek';
+    document.title = t ? `${t.title} – AudioCut Player` : 'AudioCut Player – Wiedergabelisten im Browser';
+    updateMediaSession();
+  }
+
+  function updatePlayButton() {
+    const playing = !audio.paused;
+    $('btnPlay').textContent = playing ? '❚❚' : '▶';
+    $('btnPlay').setAttribute('aria-label', playing ? 'Pause' : 'Abspielen');
+    const row = document.querySelector(`.track[data-id="${CSS.escape(state.currentId || '')}"] .track-num`);
+    if (row) row.textContent = playing ? '❚❚' : String(Array.from(row.closest('.tracks').children).indexOf(row.parentElement) + 1);
+    updateMediaSession();
+  }
+
+  // Seek-Leiste
+  let seeking = false;
+  const seek = $('seekSlider');
+  function updateTime() {
+    const d = audio.duration;
+    $('timeCurrent').textContent = fmtTime(audio.currentTime);
+    $('timeTotal').textContent = fmtTime(isFinite(d) ? d : 0);
+    if (!seeking) seek.value = isFinite(d) && d > 0 ? Math.round((audio.currentTime / d) * 1000) : 0;
+  }
+  seek.addEventListener('input', () => {
+    seeking = true;
+    const d = audio.duration;
+    if (isFinite(d)) $('timeCurrent').textContent = fmtTime((seek.value / 1000) * d);
+  });
+  seek.addEventListener('change', () => {
+    const d = audio.duration;
+    if (isFinite(d)) audio.currentTime = (seek.value / 1000) * d;
+    seeking = false;
+  });
+
+  // Lautstärke
+  const vol = $('volumeSlider');
+  function applyVolume() {
+    audio.volume = vol.value / 100;
+    $('btnMute').textContent = audio.muted || audio.volume === 0 ? '🔇' : audio.volume < 0.5 ? '🔉' : '🔊';
+  }
+  vol.addEventListener('input', () => { audio.muted = false; applyVolume(); saveState(); });
+  $('btnMute').addEventListener('click', () => { audio.muted = !audio.muted; applyVolume(); });
+
+  // Audio-Ereignisse
+  let lastSave = 0;
+  audio.addEventListener('timeupdate', () => {
+    updateTime();
+    const now = Date.now();
+    if (now - lastSave > 5000) { lastSave = now; saveState(); }
+  });
+  audio.addEventListener('loadedmetadata', () => {
+    updateTime();
+    updatePositionState();
+    // Fehlende Dauer nachtragen
+    const t = state.tracks.get(state.currentId);
+    if (t && !t.duration && isFinite(audio.duration)) {
+      t.duration = audio.duration;
+      Lib.updateTrack(t).then(() => renderTracks()).catch(() => {});
+    }
+  });
+  audio.addEventListener('playing', () => { state.errorStreak = 0; });
+  audio.addEventListener('play', updatePlayButton);
+  audio.addEventListener('pause', () => { updatePlayButton(); saveState(); });
+  audio.addEventListener('seeked', updatePositionState);
+  audio.addEventListener('ratechange', updatePositionState);
+  audio.addEventListener('ended', () => next(true));
+  audio.addEventListener('error', () => { if (audio.getAttribute('src')) onTrackError(); });
+
+  // ---------------------------------------------------------------------
+  // Media Session (Sperrbildschirm, Benachrichtigung, Medientasten)
+  // ---------------------------------------------------------------------
+  const ms = 'mediaSession' in navigator ? navigator.mediaSession : null;
+  function updateMediaSession() {
+    if (!ms) return;
+    const t = state.tracks.get(state.currentId);
+    if (t && typeof MediaMetadata !== 'undefined') {
+      ms.metadata = new MediaMetadata({ title: t.title, artist: t.folder || 'AudioCut Player', album: state.queueName });
+    } else if (!t) {
+      ms.metadata = null;
+    }
+    ms.playbackState = !t ? 'none' : audio.paused ? 'paused' : 'playing';
+    updatePositionState();
+  }
+  function updatePositionState() {
+    if (!ms || !ms.setPositionState) return;
+    const d = audio.duration;
+    if (!isFinite(d) || d <= 0) return;
+    try {
+      ms.setPositionState({ duration: d, playbackRate: audio.playbackRate || 1, position: Math.min(audio.currentTime, d) });
+    } catch (e) { /* ungültige Werte ignorieren */ }
+  }
+  if (ms) {
+    const handlers = {
+      play: () => togglePlay(),
+      pause: () => audio.pause(),
+      stop: () => { audio.pause(); audio.currentTime = 0; },
+      previoustrack: prev,
+      nexttrack: () => next(false),
+      seekbackward: d => { audio.currentTime = Math.max(0, audio.currentTime - ((d && d.seekOffset) || 10)); },
+      seekforward: d => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + ((d && d.seekOffset) || 10)); },
+      seekto: d => { if (d && isFinite(d.seekTime)) audio.currentTime = d.seekTime; }
+    };
+    Object.entries(handlers).forEach(([a, fn]) => {
+      try { ms.setActionHandler(a, fn); } catch (e) { /* nicht unterstützt */ }
+    });
+  }
+
+  // Tastatur: Leertaste = Play/Pause, Pfeile = ±5 s (nicht in Eingabefeldern)
+  document.addEventListener('keydown', e => {
+    if (e.target.closest('input, select, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.code === 'Space' && !e.target.closest('button, a')) { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'ArrowRight' && state.currentId) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+    else if (e.key === 'ArrowLeft' && state.currentId) audio.currentTime = Math.max(0, audio.currentTime - 5);
+  });
+
+  // ---------------------------------------------------------------------
+  // Zustand merken (Warteschlange, Position, Lautstärke)
+  // ---------------------------------------------------------------------
+  function saveState() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        view: state.view, queue: state.queue, queueName: state.queueName, order2: state.order2, pos: state.pos,
+        time: audio.currentTime || 0, volume: Number(vol.value), shuffle: state.shuffle, repeat: state.repeat
+      }));
+    } catch (e) { /* Speicher voll oder gesperrt */ }
+  }
+  window.addEventListener('pagehide', saveState);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveState(); });
+
+  async function restoreState() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { /* ignorieren */ }
+    if (!s) return;
+    vol.value = clampNum(s.volume, 0, 100, 100);
+    applyVolume();
+    state.shuffle = !!s.shuffle;
+    $('btnShuffle').classList.toggle('on', state.shuffle);
+    $('btnShuffle').setAttribute('aria-pressed', String(state.shuffle));
+    setRepeat(['off', 'all', 'one'].includes(s.repeat) ? s.repeat : 'off');
+    if (s.view && (s.view === 'library' || state.playlists.some(p => p.id === s.view))) state.view = s.view;
+
+    const queue = Array.isArray(s.queue) ? s.queue : [];
+    const order2 = Array.isArray(s.order2) ? s.order2 : [];
+    if (queue.length && queue.every(id => state.tracks.has(id)) && order2.length === queue.length && s.pos >= 0 && s.pos < order2.length) {
+      state.queue = queue;
+      state.queueName = s.queueName || '';
+      state.order2 = order2;
+      state.pos = s.pos;
+      await loadCurrent(false, Number(s.time) || 0);
+    }
+  }
+  function clampNum(v, lo, hi, dflt) {
+    v = Number(v);
+    return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt;
+  }
+
+  // ---------------------------------------------------------------------
+  // Bedienelemente
+  // ---------------------------------------------------------------------
+  $('navLibrary').addEventListener('click', () => setView('library'));
+  $('btnNewPlaylist').addEventListener('click', async () => {
+    const pl = await newPlaylist();
+    if (pl) setView(pl.id);
+  });
+  $('btnRenamePlaylist').addEventListener('click', renamePlaylist);
+  $('btnDeletePlaylist').addEventListener('click', deletePlaylist);
+  $('btnPlayAll').addEventListener('click', () => { setShuffle(false, false); playFromView(0); });
+  $('btnShuffleAll').addEventListener('click', () => playFromView(0, true));
+  $('searchInput').addEventListener('input', e => { state.search = e.target.value; renderTracks(); });
+  $('btnPlay').addEventListener('click', togglePlay);
+  $('btnPrev').addEventListener('click', prev);
+  $('btnNext').addEventListener('click', () => next(false));
+  $('btnShuffle').addEventListener('click', () => setShuffle(!state.shuffle));
+  $('btnRepeat').addEventListener('click', () => setRepeat(state.repeat === 'off' ? 'all' : state.repeat === 'all' ? 'one' : 'off'));
+
+  // Änderungen aus dem Editor-Tab übernehmen
+  Lib.onChange(() => reload().catch(console.error));
+
+  (async () => {
+    try {
+      await reload();
+      await restoreState();
+      render();
+    } catch (err) {
+      console.error(err);
+      toast('Die Bibliothek konnte nicht geöffnet werden. Privater Modus? Dann speichert der Browser evtl. nichts.');
+    }
+  })();
+})();
+  </script>
+</body>
+</html>
