@@ -361,11 +361,14 @@
 
       <!-- Global Glass Pill Actions -->
       <div class="flex flex-wrap items-center gap-2.5">
-        <a href="./player.html" class="glass-pill-btn px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2" title="Zum Player mit deinen Wiedergabelisten">
-          ▶ Player
+        <a href="./player.html" class="glass-pill-btn glass-pill-active px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2" title="Zum Player mit deinen Wiedergabelisten">
+          ▶ Player öffnen
         </a>
-        <button id="btnSaveToPlayer" disabled class="glass-pill-btn px-4 py-2 rounded-full text-xs font-medium disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2" title="Speichert die geladene Datei in der Player-Bibliothek (nur in diesem Browser)">
-          ＋ In Player speichern
+        <button id="btnSaveToPlayer" disabled class="glass-pill-btn px-4 py-2 rounded-full text-xs font-medium disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2" title="Speichert die geladene Originaldatei in der Player-Bibliothek (nur in diesem Browser)">
+          ＋ Original in Player
+        </button>
+        <button id="btnSaveEditedToPlayer" disabled class="glass-pill-btn px-4 py-2 rounded-full text-xs font-medium disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2" title="Rendert die bearbeitete Version mit allen Effekten und speichert sie in der Player-Bibliothek">
+          ＋ <span id="saveEditedLabel">Bearbeitet in Player</span>
         </button>
         <button id="btnDemoTrack" class="glass-pill-btn px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2" title="Lädt einen synthetischen Studio-Beat zum sofortigen Testen">
           <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -1658,6 +1661,7 @@
   function enablePlayerControls(enabled) {
     [el.btnPlayPause, el.btnStop, el.btnSkipBack, el.btnSkipForward].forEach(b => { b.disabled = !enabled; });
     el.btnExportWav.disabled = !enabled || state.isExporting;
+    el.btnSaveEditedToPlayer.disabled = !enabled || state.isExporting || !window.AudioLibrary;
   }
 
   function getCurrentPlaybackPosition() {
@@ -2371,6 +2375,7 @@
     if (!state.audioBuffer || state.isExporting) return;
     state.isExporting = true;
     el.btnExportWav.disabled = true;
+    el.btnSaveEditedToPlayer.disabled = true;
     el.exportBtnLabel.textContent = 'Rendere… 0%';
     const name = `${state.fileName}_AudioCut.wav`;
 
@@ -2395,7 +2400,39 @@
     } finally {
       state.isExporting = false;
       el.btnExportWav.disabled = false;
+      el.btnSaveEditedToPlayer.disabled = !window.AudioLibrary;
       el.exportBtnLabel.textContent = 'Als WAV exportieren';
+    }
+  }
+
+  // Bearbeitete Version rendern und direkt in die Player-Bibliothek legen
+  async function saveEditedToPlayer() {
+    if (!state.audioBuffer || state.isExporting || !window.AudioLibrary) return;
+    state.isExporting = true;
+    el.btnExportWav.disabled = true;
+    el.btnSaveEditedToPlayer.disabled = true;
+    el.saveEditedLabel.textContent = 'Rendere… 0%';
+    try {
+      const { buffer, start, length } = await renderEditedBuffer(p => {
+        el.saveEditedLabel.textContent = `Rendere… ${Math.round(p * 100)}%`;
+      });
+      const { blob, peak } = encodeWav(buffer, start, length);
+      el.saveEditedLabel.textContent = 'Speichere…';
+      await AudioLibrary.requestPersistence();
+      const file = new File([blob], `${state.fileName}_AudioCut.wav`, { type: 'audio/wav' });
+      const { added } = await AudioLibrary.addFiles([file]);
+      if (!added.length) throw new Error('Speichern fehlgeschlagen');
+      AudioLibrary.notifyChange();
+      showToast(peak > 1 ? 'Im Player gespeichert, aber übersteuert. Tipp: Limiter einschalten.'
+        : 'Bearbeitete Version im Player gespeichert!', peak > 1 ? '⚠️' : '🎶');
+    } catch (err) {
+      console.error(err);
+      showToast('Speichern im Player fehlgeschlagen (Datei zu lang, Speicher voll oder privater Modus?).', '⚠️');
+    } finally {
+      state.isExporting = false;
+      el.btnExportWav.disabled = false;
+      el.btnSaveEditedToPlayer.disabled = false;
+      el.saveEditedLabel.textContent = 'Bearbeitet in Player';
     }
   }
 
@@ -2583,6 +2620,7 @@
   });
   el.btnExportWav.addEventListener('click', exportWav);
   el.btnSaveToPlayer.addEventListener('click', saveSourceToPlayer);
+  el.btnSaveEditedToPlayer.addEventListener('click', saveEditedToPlayer);
   openTrackFromLibrary();
 })();
   </script>
