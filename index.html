@@ -894,6 +894,8 @@
     AudioCut Studio • Liquid Glass Web Audio DSP • 100% lokale Verarbeitung im Browser
   </footer>
 
+  <script src="./effects.js"></script>
+  <script src="./covers.js"></script>
   <script src="./library.js"></script>
   <script>
 /**
@@ -907,7 +909,8 @@
   // =========================================================================
   // 1. KONFIGURATION & ZUSTAND
   // =========================================================================
-  const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const FX = window.AudioCutFX;
+  const { EQ_FREQUENCIES, loadWorklets, workletLatency, buildGraph } = FX;
   const EQ_LABELS = ['32 Hz', '64 Hz', '125 Hz', '250 Hz', '500 Hz', '1 kHz', '2 kHz', '4 kHz', '8 kHz', '16 kHz'];
 
   const EQ_PRESETS = {
@@ -921,10 +924,7 @@
     soft:         [3.5, 2.5, 1.5, 0.5, 0, -1.5, -3, -4.5, -5.5, -6.5]
   };
 
-  const MAX_FADE_SEC = 30;
-  const REVERB_SEC = 2.1;
-  const DELAY_TIME = 0.28;
-  const DELAY_FEEDBACK = 0.35;
+  const { MAX_FADE_SEC, REVERB_SEC, DELAY_TIME } = FX;
 
   const state = {
     audioBuffer: null,
@@ -985,181 +985,6 @@
   // =========================================================================
   // 3. AUDIOWORKLETS: PITCH-SHIFTER & LOOKAHEAD-LIMITER
   // =========================================================================
-  const WORKLET_CODE = `
-    // Verschiebt die Tonhöhe, indem eine Verzögerungsleitung schneller/langsamer
-    // gelesen wird. Läuft der Lesekopf aus dem Fenster, springt er an die
-    // ähnlichste Stelle (Kreuzkorrelation) und blendet dorthin über.
-    class PitchProcessor extends AudioWorkletProcessor {
-      static get parameterDescriptors() {
-        return [{ name: 'pitchFactor', defaultValue: 1, minValue: 0.25, maxValue: 4, automationRate: 'k-rate' }];
-      }
-      constructor() {
-        super();
-        this.size = 32768;
-        this.mask = this.size - 1;
-        this.rings = [new Float32Array(this.size), new Float32Array(this.size)];
-        this.mono = new Float32Array(this.size);
-        this.wp = 0;
-        this.N = Math.round(0.011 * sampleRate);
-        this.minJump = Math.round(0.020 * sampleRate);
-        this.maxJump = Math.round(0.042 * sampleRate);
-        this.maxFade = Math.round(0.010 * sampleRate);
-        this.step = Math.max(1, Math.round(sampleRate / 12000));
-        this.d = this.N + 16;
-        this.d2 = 0;
-        this.fadeLen = 0;
-        this.fadePos = 0;
-      }
-      score(a, b, step) {
-        const m = this.mono, mask = this.mask, n = this.N;
-        let num = 0, e = 1e-9;
-        for (let k = 0; k < n; k += step) {
-          const y = m[(b + k) & mask];
-          num += m[(a + k) & mask] * y;
-          e += y * y;
-        }
-        return num / Math.sqrt(e);
-      }
-      findJump(dir) {
-        const here = Math.round(this.wp - this.d) + this.size;
-        const step = this.step;
-        let best = this.minJump, bestScore = -Infinity;
-        for (let j = this.minJump; j <= this.maxJump; j += step) {
-          const s = this.score(here, here - dir * j, step);
-          if (s > bestScore) { bestScore = s; best = j; }
-        }
-        const lo = Math.max(this.minJump, best - step), hi = Math.min(this.maxJump, best + step);
-        bestScore = -Infinity;
-        for (let j = lo; j <= hi; j++) {
-          const s = this.score(here, here - dir * j, step);
-          if (s > bestScore) { bestScore = s; best = j; }
-        }
-        return dir * best;
-      }
-      read(ring, d) {
-        const pos = this.wp - d + this.size;
-        const i = Math.floor(pos), t = pos - i, mask = this.mask;
-        const a = ring[(i - 1) & mask], b = ring[i & mask], c = ring[(i + 1) & mask], e = ring[(i + 2) & mask];
-        const c1 = 0.5 * (c - a);
-        const c2 = a - 2.5 * b + 2 * c - 0.5 * e;
-        const c3 = 0.5 * (e - a) + 1.5 * (b - c);
-        return ((c3 * t + c2) * t + c1) * t + b;
-      }
-      process(inputs, outputs, parameters) {
-        const inL = inputs[0][0], inR = inputs[0][1] || inL;
-        const outL = outputs[0][0], outR = outputs[0][1] || null;
-        const rL = this.rings[0], rR = this.rings[1];
-        let f = parameters.pitchFactor[0];
-        if (Math.abs(f - 1) < 0.0005) f = 1;
-
-        for (let i = 0; i < outL.length; i++) {
-          // Ohne Eingang Stille schreiben, damit kein alter Rest liegen bleibt
-          const l = inL ? inL[i] : 0, r = inR ? inR[i] : 0;
-          rL[this.wp] = l; rR[this.wp] = r; this.mono[this.wp] = l + r;
-
-          if (this.fadeLen === 0 && f !== 1) {
-            if (f > 1) {
-              const x = Math.min(this.maxFade, Math.floor(0.9 * this.minJump / (f - 1)));
-              if (this.d <= Math.max(this.N, (f - 1) * x) + 8) {
-                this.d2 = this.d + this.findJump(1); this.fadeLen = x; this.fadePos = 0;
-              }
-            } else if (this.d >= this.N + this.maxJump + 8) {
-              this.d2 = this.d + this.findJump(-1); this.fadeLen = this.maxFade; this.fadePos = 0;
-            }
-          }
-
-          let l0 = this.read(rL, this.d), r0 = this.read(rR, this.d);
-          if (this.fadeLen > 0) {
-            const w = 0.5 - 0.5 * Math.cos(Math.PI * (this.fadePos + 1) / (this.fadeLen + 1));
-            l0 += w * (this.read(rL, this.d2) - l0);
-            r0 += w * (this.read(rR, this.d2) - r0);
-            this.d2 = Math.max(3, this.d2 + 1 - f);
-            if (++this.fadePos >= this.fadeLen) { this.d = this.d2 - 1 + f; this.fadeLen = 0; }
-          }
-          outL[i] = l0;
-          if (outR) outR[i] = r0;
-          this.d = Math.max(3, this.d + 1 - f);
-          this.wp = (this.wp + 1) & this.mask;
-        }
-        return true;
-      }
-    }
-    registerProcessor('audiocut-pitch', PitchProcessor);
-
-    // Echter Spitzen-Limiter: schaut 5 ms voraus, der Pegel kann die Grenze nie überschreiten.
-    class LimiterProcessor extends AudioWorkletProcessor {
-      static get parameterDescriptors() {
-        return [{ name: 'enabled', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
-      }
-      constructor() {
-        super();
-        const W = this.W = Math.round(0.005 * sampleRate);
-        this.ceiling = Math.pow(10, -0.5 / 20);
-        this.release = 1 - Math.exp(-1 / (0.08 * sampleRate));
-        this.delay = [new Float32Array(W), new Float32Array(W)];
-        this.qVal = new Float64Array(W + 1);
-        this.qIdx = new Float64Array(W + 1);
-        this.head = 0; this.count = 0;
-        this.envBuf = new Float64Array(W).fill(1);
-        this.sum = W; this.env = 1; this.p = 0; this.n = 0;
-      }
-      process(inputs, outputs, parameters) {
-        const inL = inputs[0][0], inR = inputs[0][1] || inL;
-        const outL = outputs[0][0], outR = outputs[0][1] || null;
-        const on = parameters.enabled[0] >= 0.5;
-        const W = this.W, cap = W + 1, dL = this.delay[0], dR = this.delay[1];
-        for (let i = 0; i < outL.length; i++) {
-          const l = inL ? inL[i] : 0, r = inR ? inR[i] : 0;
-          const peak = Math.max(Math.abs(l), Math.abs(r));
-          const target = on && peak > this.ceiling ? this.ceiling / peak : 1;
-
-          // Gleitendes Minimum über W Samples
-          while (this.count && this.qVal[(this.head + this.count - 1) % cap] >= target) this.count--;
-          const tail = (this.head + this.count) % cap;
-          this.qVal[tail] = target; this.qIdx[tail] = this.n; this.count++;
-          while (this.qIdx[this.head] <= this.n - W) { this.head = (this.head + 1) % cap; this.count--; }
-          const held = this.qVal[this.head];
-
-          this.env = held < this.env ? held : this.env + (held - this.env) * this.release;
-          this.sum += this.env - this.envBuf[this.p];
-          this.envBuf[this.p] = this.env;
-
-          dL[this.p] = l; dR[this.p] = r;
-          this.p++; this.n++;
-          if (this.p === W) {
-            this.p = 0;
-            let s = 0; for (let k = 0; k < W; k++) s += this.envBuf[k];
-            this.sum = s;
-          }
-          const g = this.sum / W;
-          outL[i] = dL[this.p] * g;
-          if (outR) outR[i] = dR[this.p] * g;
-        }
-        return true;
-      }
-    }
-    registerProcessor('audiocut-limiter', LimiterProcessor);
-  `;
-
-  async function loadWorklets(ctx) {
-    if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return false;
-    const url = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'application/javascript' }));
-    try {
-      await ctx.audioWorklet.addModule(url);
-      return true;
-    } catch (e) {
-      console.warn('AudioWorklet nicht verfügbar, vereinfachte Engine aktiv:', e);
-      return false;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  // Feste Verzögerung der Worklets in Samples (wird beim Export abgeschnitten)
-  function workletLatency(sampleRate) {
-    return Math.round(0.011 * sampleRate) + 16 + Math.round(0.005 * sampleRate) - 1;
-  }
-
   // =========================================================================
   // 4. AUDIO-GRAPH (LIVE & EXPORT)
   // =========================================================================
@@ -1168,121 +993,9 @@
   let nodes = null;
   let sourceNode = null;
 
-  function createReverbImpulse(ctx, duration = REVERB_SEC, decay = 2.6) {
-    const length = Math.floor(ctx.sampleRate * duration);
-    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = impulse.getChannelData(ch);
-      for (let i = 0; i < length; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
-      }
-    }
-    return impulse;
-  }
-
-  function buildGraph(ctx, useWorklets, { withReverb = true, withDelay = true } = {}) {
-    const n = {};
-    // Explizit stereo: Mono landet auf beiden Kanälen, 5.1 wird sauber heruntergemischt
-    const workletOptions = {
-      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
-      channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers'
-    };
-
-    n.input = ctx.createGain();
-    n.input.channelCount = 2;
-    n.input.channelCountMode = 'explicit';
-    n.output = ctx.createGain();
-
-    n.bypassGain = ctx.createGain();
-    n.bypassGain.gain.value = 0;
-    n.effectGain = ctx.createGain();
-    n.fadeGain = ctx.createGain();
-
-    n.pitch = useWorklets ? new AudioWorkletNode(ctx, 'audiocut-pitch', workletOptions) : ctx.createGain();
-
-    n.macroBass = ctx.createBiquadFilter();
-    n.macroBass.type = 'lowshelf';
-    n.macroBass.frequency.value = 140;
-    n.macroTreble = ctx.createBiquadFilter();
-    n.macroTreble.type = 'highshelf';
-    n.macroTreble.frequency.value = 4500;
-
-    n.eqFilters = EQ_FREQUENCIES.map((freq, idx) => {
-      const f = ctx.createBiquadFilter();
-      f.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
-      if (f.type === 'peaking') f.Q.value = 1.4;
-      f.frequency.value = Math.min(freq, ctx.sampleRate / 2 - 1);
-      return f;
-    });
-
-    n.panner = ctx.createStereoPanner();
-    n.boostGain = ctx.createGain();
-
-    if (useWorklets) {
-      n.limiter = new AudioWorkletNode(ctx, 'audiocut-limiter', workletOptions);
-    } else {
-      n.limiter = ctx.createDynamicsCompressor();
-      n.limiter.knee.value = 0;
-      n.limiter.attack.value = 0.002;
-      n.limiter.release.value = 0.08;
-    }
-
-    // Original-Pfad (A/B-Vergleich)
-    n.input.connect(n.bypassGain).connect(n.output);
-
-    // Effekt-Pfad
-    let last = n.input.connect(n.fadeGain).connect(n.pitch).connect(n.macroBass).connect(n.macroTreble);
-    n.eqFilters.forEach(f => { last = last.connect(f); });
-    last.connect(n.panner).connect(n.boostGain);
-
-    if (withReverb) {
-      n.convolver = ctx.createConvolver();
-      n.convolver.buffer = createReverbImpulse(ctx);
-      n.reverbGain = ctx.createGain();
-      n.reverbGain.gain.value = 0;
-      n.panner.connect(n.convolver).connect(n.reverbGain).connect(n.boostGain);
-    }
-    if (withDelay) {
-      n.delay = ctx.createDelay(2);
-      n.delay.delayTime.value = DELAY_TIME;
-      n.delayFeedback = ctx.createGain();
-      n.delayFeedback.gain.value = DELAY_FEEDBACK;
-      n.delayGain = ctx.createGain();
-      n.delayGain.gain.value = 0;
-      n.panner.connect(n.delay);
-      n.delay.connect(n.delayFeedback).connect(n.delay);
-      n.delay.connect(n.delayGain).connect(n.boostGain);
-    }
-
-    n.boostGain.connect(n.limiter).connect(n.effectGain).connect(n.output);
-    return n;
-  }
-
-  // smooth=true blendet klickfrei (live), smooth=false setzt sofort (Export)
-  function applyGraphParams(n, ctx, { bypassed, smooth }) {
-    const set = (param, value) => {
-      if (smooth) param.setTargetAtTime(value, ctx.currentTime, 0.015);
-      else param.value = value;
-    };
-    set(n.bypassGain.gain, bypassed ? 1 : 0);
-    set(n.effectGain.gain, bypassed ? 0 : 1);
-    set(n.boostGain.gain, state.volumePercent / 100);
-    set(n.macroBass.gain, state.macroBass);
-    set(n.macroTreble.gain, state.macroTreble);
-    n.eqFilters.forEach((f, idx) => set(f.gain, state.eqGains[idx]));
-    set(n.panner.pan, state.pan);
-    if (n.reverbGain) set(n.reverbGain.gain, state.reverbWet * 1.35);
-    if (n.delayGain) set(n.delayGain.gain, state.delayWet);
-
-    if (n.pitch.parameters) {
-      n.pitch.parameters.get('pitchFactor').value = bypassed ? 1 : getPitchFactor();
-    }
-    if (n.limiter.parameters) {
-      n.limiter.parameters.get('enabled').value = state.limiterEnabled ? 1 : 0;
-    } else {
-      n.limiter.ratio.value = state.limiterEnabled ? 20 : 1;
-      n.limiter.threshold.value = state.limiterEnabled ? -1.5 : 0;
-    }
+  // Effekt-Graph kommt aus effects.js (gemeinsam mit dem Player)
+  function applyGraphParams(n, ctx, opts) {
+    FX.applyGraphParams(n, ctx, state, opts);
   }
 
   function ensureAudio() {
@@ -1350,34 +1063,11 @@
 
   // Im getrennten Modus gleicht der Pitch-Shifter die Tonhöhenänderung des Tempos aus
   function getPitchFactor() {
-    if (state.pitchCoupled) return 1;
-    return clamp(Math.pow(2, state.pitchSemitones / 12) / state.speedRate, 0.25, 4);
+    return FX.pitchFactor(state);
   }
 
-  // Lautstärkeverlauf der Fades. Die eingestellten Sekunden gelten für das Ergebnis,
-  // deshalb werden sie mit der Rate in Quelldatei-Sekunden umgerechnet.
   function scheduleFades(param, when, position, rate, duration, active) {
-    param.cancelScheduledValues(when);
-    let fadeIn = active ? state.fadeInSec * rate : 0;
-    let fadeOut = active ? state.fadeOutSec * rate : 0;
-    const total = fadeIn + fadeOut;
-    if (total > duration) {
-      fadeIn *= duration / total;
-      fadeOut *= duration / total;
-    }
-    const gainAt = p => {
-      let g = 1;
-      if (fadeIn > 0) g = Math.min(g, p / fadeIn);
-      if (fadeOut > 0) g = Math.min(g, (duration - p) / fadeOut);
-      return clamp(g, 0, 1);
-    };
-    param.setValueAtTime(gainAt(position), when);
-    const points = [];
-    if (fadeIn > 0) points.push(fadeIn);
-    if (fadeOut > 0) points.push(duration - fadeOut, duration);
-    points.forEach(p => {
-      if (p > position) param.linearRampToValueAtTime(gainAt(p), when + (p - position) / rate);
-    });
+    FX.scheduleFades(param, state, when, position, rate, duration, active);
   }
 
   function refreshLiveFades() {
@@ -1393,7 +1083,40 @@
     state.startTime = audioCtx.currentTime;
   }
 
+  // Einstellungen für den Player merken (gilt dort für alle Titel)
+  let settingsTimer = 0;
+  function saveSettingsNow() {
+    clearTimeout(settingsTimer);
+    settingsTimer = 0;
+    FX.saveSettings({ ...state, eqPreset: el.eqPresetSelect.value });
+  }
+  function scheduleSettingsSave() {
+    clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(saveSettingsNow, 150);
+  }
+
+  function restoreSettings() {
+    const s = FX.loadSettings();
+    el.limiterToggle.checked = state.limiterEnabled = s.limiterEnabled;
+    setVolume(s.volumePercent);
+    setMacro('macroBass', s.macroBass);
+    setMacro('macroTreble', s.macroTreble);
+    setEqValues(s.eqGains);
+    el.eqPresetSelect.value = s.eqPreset;
+    if (el.eqPresetSelect.value !== s.eqPreset) el.eqPresetSelect.value = 'custom';
+    setPan(s.pan);
+    setDelay(Math.round(s.delayWet * 100));
+    state.pitchCoupled = s.pitchCoupled;
+    state.pitchSemitones = s.pitchSemitones;
+    state.speedRate = s.speedRate;
+    setReverb(Math.round(s.reverbWet * 100));
+    el.fadeInInput.value = state.fadeInSec = s.fadeInSec;
+    el.fadeOutInput.value = state.fadeOutSec = s.fadeOutSec;
+    return !FX.isNeutral(s);
+  }
+
   function applyAllParameters() {
+    scheduleSettingsSave();
     if (!nodes) return;
     applyGraphParams(nodes, audioCtx, { bypassed: state.isBypassed, smooth: true });
     const rate = getTargetRate();
@@ -2246,6 +1969,7 @@
   function readFade(input, key) {
     state[key] = clamp(parseFloat(input.value) || 0, 0, MAX_FADE_SEC);
     refreshLiveFades();
+    scheduleSettingsSave();
   }
 
   function setBypass(on) {
@@ -2290,6 +2014,7 @@
       el.fadeInInput.value = el.fadeOutInput.value = 0;
       state.fadeInSec = state.fadeOutSec = 0;
       refreshLiveFades();
+      scheduleSettingsSave();
     }
   };
 
@@ -2420,7 +2145,8 @@
       el.saveEditedLabel.textContent = 'Speichere…';
       await AudioLibrary.requestPersistence();
       const file = new File([blob], `${state.fileName}_AudioCut.wav`, { type: 'audio/wav' });
-      const { added } = await AudioLibrary.addFiles([file]);
+      // Cover der Originaldatei für die bearbeitete Version übernehmen
+      const { added } = await AudioLibrary.addFiles([file], null, { coverSource: sourceFile });
       if (!added.length) throw new Error('Speichern fehlgeschlagen');
       AudioLibrary.notifyChange();
       showToast(peak > 1 ? 'Im Player gespeichert, aber übersteuert. Tipp: Limiter einschalten.'
@@ -2442,7 +2168,12 @@
   buildEqBandsUI();
   resizeCanvases();
   updatePitchUI();
+  const restoredSettings = restoreSettings();
   requestAnimationFrame(renderLoop);
+  window.addEventListener('pagehide', () => { if (settingsTimer) saveSettingsNow(); });
+  if (restoredSettings && !new URLSearchParams(location.search).has('track')) {
+    showToast('Deine letzten Einstellungen sind wiederhergestellt – sie gelten auch im Player.', '🎛️');
+  }
 
   if (typeof ResizeObserver !== 'undefined') {
     let pending = 0;

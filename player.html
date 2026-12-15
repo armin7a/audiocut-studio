@@ -121,7 +121,7 @@
 
     .tracks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
     .track {
-      display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+      display: grid; grid-template-columns: 34px 46px minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
       padding: 8px 10px; border-radius: 14px; border: 1px solid transparent;
       background: rgba(22, 31, 45, 0.28);
     }
@@ -135,6 +135,29 @@
     }
     .track:hover .track-num, .track.playing .track-num { background: #fff; color: #0f172a; text-shadow: none; }
     .track-main { min-width: 0; cursor: pointer; }
+    /* Cover */
+    .cover {
+      position: relative; overflow: hidden; flex-shrink: 0; border-radius: 10px;
+      background: linear-gradient(135deg, hsl(var(--h, 210) 45% 42%), hsl(calc(var(--h, 210) + 40) 50% 28%));
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; color: rgba(255, 255, 255, 0.92); text-transform: uppercase;
+    }
+    .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.25s ease; }
+    .cover img.loaded { opacity: 1; }
+    .track .cover { width: 46px; height: 46px; font-size: 17px; cursor: pointer; }
+    .now { display: flex; align-items: center; gap: 12px; }
+    .now-text { min-width: 0; }
+    .now-cover { width: 58px; height: 58px; font-size: 22px; padding: 0; border-radius: 14px; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.3); }
+    .now-cover:disabled { opacity: 1; cursor: default; }
+    .cover-view {
+      position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      padding: 24px; background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      cursor: zoom-out; text-align: center;
+    }
+    .cover-view .cover { width: min(78vw, 60vh, 480px); height: min(78vw, 60vh, 480px); border-radius: 26px; font-size: 96px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45); }
+    .cover-view h3 { margin: 0; font-size: 22px; }
+    .cover-view p { margin: 0; font-size: 13px; color: rgba(255, 255, 255, 0.85); }
     .track-title { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .track-meta { font-size: 11px; color: rgba(255, 255, 255, 0.78); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .track-dur { font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.85); }
@@ -241,7 +264,7 @@
         <button id="btnUploadFiles" class="pill" type="button">⬆ Dateien hochladen</button>
         <button id="btnUploadFolder" class="pill" type="button" title="Lädt alle Audio-/Videodateien eines Ordners und legt eine Wiedergabeliste dafür an">📁 Ordner hochladen</button>
       </nav>
-      <input id="fileInput" type="file" multiple accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.mp4,.mov,.mkv" hidden />
+      <input id="fileInput" type="file" multiple accept="audio/*,video/*,image/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.mp4,.mov,.mkv" hidden />
       <input id="folderInput" type="file" multiple webkitdirectory hidden />
     </div>
   </header>
@@ -262,6 +285,10 @@
         <div class="progress"><div id="uploadBar"></div></div>
       </div>
       <div id="storageInfo" class="storage"></div>
+      <div class="storage" style="margin-top:10px;">
+        <strong>Editor-Effekte:</strong> <span id="fxInfo">–</span><br />
+        <a href="./index.html" style="color:#fff;">Im Editor einstellen →</a>
+      </div>
     </aside>
 
     <section class="content panel" aria-live="polite">
@@ -291,8 +318,11 @@
 
   <div class="player panel" role="region" aria-label="Player">
     <div class="now">
-      <div id="nowTitle" class="now-title">Nichts ausgewählt</div>
-      <div id="nowSub" class="now-sub">Wähle einen Titel aus deiner Bibliothek</div>
+      <button id="nowCover" class="cover now-cover" type="button" title="Cover groß anzeigen" aria-label="Cover groß anzeigen" disabled>♪</button>
+      <div class="now-text">
+        <div id="nowTitle" class="now-title">Nichts ausgewählt</div>
+        <div id="nowSub" class="now-sub">Wähle einen Titel aus deiner Bibliothek</div>
+      </div>
     </div>
     <div class="transport">
       <div class="transport-buttons">
@@ -309,16 +339,29 @@
       </div>
     </div>
     <div class="extras">
+      <button id="btnFx" class="pill small" type="button" aria-pressed="true" title="Einstellungen aus dem Editor auf alle Titel anwenden">🎛 Effekte an</button>
       <button id="btnMute" class="icon-btn" type="button" title="Stumm" aria-label="Stumm">🔊</button>
       <input id="volumeSlider" type="range" min="0" max="100" value="100" aria-label="Lautstärke" />
     </div>
   </div>
+
+  <div id="coverView" class="cover-view" hidden role="dialog" aria-label="Cover">
+    <div id="coverViewArt" class="cover"></div>
+    <div>
+      <h3 id="coverViewTitle"></h3>
+      <p id="coverViewSub"></p>
+    </div>
+    <p style="opacity:0.7;">Zum Schließen tippen</p>
+  </div>
+  <input id="coverInput" type="file" accept="image/*" hidden />
 
   <div id="dropOverlay" class="drop-overlay" hidden><div>Dateien hier ablegen<br /><small style="font-weight:500;font-size:13px;">werden in deiner Bibliothek gespeichert</small></div></div>
   <div id="toast" class="toast panel" role="status" hidden></div>
 
   <audio id="audio" preload="auto"></audio>
 
+  <script src="./effects.js"></script>
+  <script src="./covers.js"></script>
   <script src="./library.js"></script>
   <script>
 (() => {
@@ -385,6 +428,12 @@
   // ---------------------------------------------------------------------
   async function reload() {
     const [tracks, playlists] = await Promise.all([Lib.listTracks(), Lib.listPlaylists()]);
+    tracks.forEach(t => {
+      const old = state.tracks.get(t.id);
+      if (old && old.cover !== t.cover) { forgetCover(t.id); artworkCache.delete(t.id); }
+    });
+    const present = new Set(tracks.map(t => t.id));
+    state.tracks.forEach((_, id) => { if (!present.has(id)) { forgetCover(id); artworkCache.delete(id); } });
     state.tracks = new Map(tracks.map(t => [t.id, t]));
     state.order = tracks.map(t => t.id);
     state.playlists = playlists;
@@ -408,6 +457,130 @@
     if (est && est.quota) text += ` • frei ca. ${fmtSize(est.quota - (est.usage || 0))}`;
     $('storageInfo').textContent = text;
   }
+
+  // ---------------------------------------------------------------------
+  // Cover
+  // ---------------------------------------------------------------------
+  const coverUrls = new Map();     // id → Promise<objectURL|null>
+
+  function coverUrl(id) {
+    const t = state.tracks.get(id);
+    if (!t || !t.cover) return Promise.resolve(null);
+    if (!coverUrls.has(id)) {
+      coverUrls.set(id, Lib.getCover(id).then(b => (b ? URL.createObjectURL(b) : null)).catch(() => null));
+    }
+    return coverUrls.get(id);
+  }
+
+  function forgetCover(id) {
+    const p = coverUrls.get(id);
+    coverUrls.delete(id);
+    if (p) p.then(u => { if (u) setTimeout(() => URL.revokeObjectURL(u), 1000); });
+  }
+
+  // Platzhalter: Farbe aus dem Titel, erster Buchstabe
+  function paintPlaceholder(node, t) {
+    let h = 0;
+    const key = (t && (t.folder || t.title)) || '';
+    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 360;
+    node.style.setProperty('--h', h);
+    const letter = t ? (t.title.match(/[\p{L}\p{N}]/u) || ['♪'])[0] : '♪';
+    node.textContent = letter;
+  }
+
+  // Cover in ein .cover-Element setzen. Ein schon angezeigtes Bild bleibt stehen,
+  // bis das neue geladen ist (kein Aufblitzen des Platzhalters).
+  function fillCover(node, id) {
+    const t = state.tracks.get(id);
+    const key = id || '';
+    let img = node.querySelector('img');
+    if (node.dataset.coverId !== key || !t || !t.cover) {
+      node.textContent = '';
+      img = null;
+      paintPlaceholder(node, t);
+    }
+    node.dataset.coverId = key;
+    if (!t || !t.cover) return;
+    coverUrl(id).then(url => {
+      if (node.dataset.coverId !== key) return;
+      if (!url) {
+        if (img) { node.textContent = ''; paintPlaceholder(node, t); }
+        return;
+      }
+      if (img && img.getAttribute('src') === url) return;
+      const next = document.createElement('img');
+      next.alt = '';
+      next.decoding = 'async';
+      next.onload = () => {
+        next.classList.add('loaded');
+        if (img && img !== next) img.remove();
+      };
+      next.src = url;
+      node.appendChild(next);
+    });
+  }
+
+  // Cover in der Liste erst laden, wenn sie sichtbar werden
+  const coverObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (!e.isIntersecting) return;
+      coverObserver.unobserve(e.target);
+      fillCover(e.target, e.target.dataset.lazyId);
+    });
+  }, { rootMargin: '300px' }) : null;
+
+  function lazyCover(node, id) {
+    paintPlaceholder(node, state.tracks.get(id));
+    if (coverObserver) {
+      node.dataset.lazyId = id;
+      coverObserver.observe(node);
+    } else {
+      fillCover(node, id);
+    }
+  }
+
+  let coverTarget = null;
+  function chooseCover(id) {
+    coverTarget = id;
+    $('coverInput').click();
+  }
+  $('coverInput').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file || !coverTarget) return;
+    try {
+      await Lib.setCover(coverTarget, file);
+      forgetCover(coverTarget);
+      artworkCache.delete(coverTarget);
+      await changed();
+      updateNowPlaying();
+      toast('Cover gespeichert');
+    } catch (err) {
+      console.error(err);
+      toast('Dieses Bild konnte nicht gelesen werden.');
+    }
+  });
+
+  async function removeCover(id) {
+    await Lib.removeCover(id);
+    forgetCover(id);
+    artworkCache.delete(id);
+    await changed();
+    updateNowPlaying();
+    toast('Cover entfernt');
+  }
+
+  function openCoverView() {
+    const t = state.tracks.get(state.currentId);
+    if (!t) return;
+    fillCover($('coverViewArt'), t.id);
+    $('coverViewTitle').textContent = t.title;
+    $('coverViewSub').textContent = [...new Set([state.queueName, t.folder].filter(Boolean))].join(' • ');
+    $('coverView').hidden = false;
+  }
+  $('nowCover').addEventListener('click', openCoverView);
+  $('coverView').addEventListener('click', () => { $('coverView').hidden = true; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') $('coverView').hidden = true; });
 
   // ---------------------------------------------------------------------
   // Darstellung
@@ -544,7 +717,13 @@
       more.setAttribute('aria-haspopup', 'menu');
       more.addEventListener('click', e => { e.stopPropagation(); openMenu(more, id); });
 
-      li.append(num, main, d, more);
+      const cover = document.createElement('div');
+      cover.className = 'cover';
+      cover.setAttribute('aria-hidden', 'true');
+      cover.addEventListener('click', () => playFromView(idx));
+      lazyCover(cover, id);
+
+      li.append(num, cover, main, d, more);
 
       li.addEventListener('dragstart', e => {
         dragId = id;
@@ -666,6 +845,7 @@
   // ---------------------------------------------------------------------
   const menu = $('trackMenu');
   let menuAnchor = null;
+  let menuScrollY = 0;
 
   function menuItem(label, fn, cls) {
     const b = document.createElement('button');
@@ -692,6 +872,8 @@
       menuItem('⏭ Als Nächstes abspielen', () => playNext(id)),
       menuItem('🎚 Im Editor bearbeiten', () => { location.href = `./index.html?track=${encodeURIComponent(id)}`; })
     );
+    menu.appendChild(menuItem('🖼 Cover ändern…', () => chooseCover(id)));
+    if (state.tracks.get(id)?.cover) menu.appendChild(menuItem('Cover entfernen', () => removeCover(id)));
     menu.appendChild(document.createElement('hr'));
     menu.appendChild(menuLabel('Zu Wiedergabeliste hinzufügen'));
     state.playlists.filter(p => !pl || p.id !== pl.id).forEach(p => {
@@ -715,6 +897,7 @@
 
     menu.hidden = false;
     menuAnchor = anchor;
+    menuScrollY = window.scrollY;
     const r = anchor.getBoundingClientRect();
     const mw = menu.offsetWidth, mh = menu.offsetHeight;
     let left = Math.min(r.right - mw, window.innerWidth - mw - 10);
@@ -731,7 +914,10 @@
   }
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
-  window.addEventListener('scroll', closeMenu, { passive: true });
+  // Erst bei deutlichem Scrollen schließen (leichtes Nachscrollen nach dem Tippen ignorieren)
+  window.addEventListener('scroll', () => {
+    if (!menu.hidden && Math.abs(window.scrollY - menuScrollY) > 60) closeMenu();
+  }, { passive: true });
   window.addEventListener('resize', closeMenu);
 
   // ---------------------------------------------------------------------
@@ -774,6 +960,8 @@
       let msg = `${ids.length === 1 ? '1 Titel' : `${ids.length} Titel`} gespeichert`;
       if (asFolder && ids.length) msg += ` – Wiedergabeliste „${currentPlaylist()?.name}“ angelegt`;
       else if (target) msg += ` und zu „${target.name}“ hinzugefügt`;
+      const withCover = added.filter(t => t.cover).length;
+      if (ids.length) msg += withCover === ids.length ? ' – alle mit Cover' : withCover ? ` – ${withCover} mit Cover` : '';
       if (skipped) msg += ` (${skipped} andere Datei${skipped === 1 ? '' : 'en'} übersprungen)`;
       toast(msg);
     } catch (err) {
@@ -859,13 +1047,7 @@
     updateNowPlaying();
     renderTracks();
     saveState();
-    if (autoplay) {
-      try {
-        await audio.play();
-      } catch (e) {
-        if (e && e.name === 'NotAllowedError') toast('Zum Starten auf ▶ tippen.');
-      }
-    }
+    if (autoplay) await playAudio();
   }
 
   function onTrackError() {
@@ -915,7 +1097,7 @@
       if (ids.length) playFromView(0);
       return;
     }
-    if (audio.paused) audio.play().catch(() => {});
+    if (audio.paused) playAudio();
     else audio.pause();
   }
 
@@ -950,14 +1132,18 @@
     b.classList.toggle('on', mode !== 'off');
     b.title = `Wiederholen: ${mode === 'off' ? 'aus' : mode === 'all' ? 'alle' : 'ein Titel'}`;
     audio.loop = mode === 'one';
+    if (typeof refreshFades === 'function') refreshFades();
     saveState();
   }
 
   function updateNowPlaying() {
     const t = state.tracks.get(state.currentId);
     $('nowTitle').textContent = t ? t.title : 'Nichts ausgewählt';
-    $('nowSub').textContent = t ? [state.queueName, t.folder].filter(Boolean).join(' • ') : 'Wähle einen Titel aus deiner Bibliothek';
+    $('nowSub').textContent = t ? [...new Set([state.queueName, t.folder].filter(Boolean))].join(' • ') : 'Wähle einen Titel aus deiner Bibliothek';
     document.title = t ? `${t.title} – AudioCut Player` : 'AudioCut Player – Wiedergabelisten im Browser';
+    const nc = $('nowCover');
+    nc.disabled = !t;
+    fillCover(nc, t ? t.id : null);
     updateMediaSession();
   }
 
@@ -1025,6 +1211,168 @@
   audio.addEventListener('error', () => { if (audio.getAttribute('src')) onTrackError(); });
 
   // ---------------------------------------------------------------------
+  // Editor-Effekte auf alle Titel anwenden
+  // Ohne aktive Effekte spielt das <audio>-Element direkt (am stabilsten im
+  // Hintergrund). Sobald Effekte gebraucht werden, läuft es durch dieselbe
+  // Effekt-Engine wie Editor und WAV-Export (effects.js).
+  // ---------------------------------------------------------------------
+  const FX = window.AudioCutFX;
+  let fxSettings = FX.loadSettings();
+  let fxEnabled = true;
+  let fx = null;
+  let fxInit = null;
+
+  const needsGraph = () => fxEnabled && !FX.isNeutral(fxSettings);
+
+  function ensureFx() {
+    if (fx) return Promise.resolve(fx);
+    if (!fxInit) {
+      fxInit = (async () => {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) throw new Error('Web Audio nicht verfügbar');
+        const ctx = new Ctx({ latencyHint: 'playback' });
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* nicht unterstützt */ }
+        const useWorklets = await FX.loadWorklets(ctx);
+        const nodes = FX.buildGraph(ctx, useWorklets);
+        ctx.createMediaElementSource(audio).connect(nodes.input);
+        nodes.output.connect(ctx.destination);
+        // Hält das System den Ton an (Anruf, Sperre), Element pausieren statt stumm weiterlaufen
+        ctx.addEventListener('statechange', () => {
+          if (ctx.state !== 'running' && !audio.paused) {
+            audio.pause();
+            toast('Wiedergabe vom System unterbrochen – zum Fortsetzen ▶ tippen.');
+          }
+        });
+        fx = { ctx, nodes, useWorklets };
+        applyFx();
+        return fx;
+      })().catch(err => { fxInit = null; throw err; });
+    }
+    return fxInit;
+  }
+
+  async function resumeFx() {
+    if (!fx || fx.ctx.state === 'running') return true;
+    await Promise.race([fx.ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 800))]);
+    return fx.ctx.state === 'running';
+  }
+
+  // Startet die Wiedergabe – mit Effekt-Engine, wenn nötig
+  async function playAudio() {
+    if (needsGraph() || fx) {
+      try {
+        await ensureFx();
+        if (!(await resumeFx())) { toast('Zum Starten auf ▶ tippen.'); return; }
+      } catch (err) {
+        console.warn('Effekte nicht verfügbar, spiele ohne:', err);
+      }
+    }
+    try {
+      await audio.play();
+    } catch (e) {
+      if (e && e.name === 'NotAllowedError') toast('Zum Starten auf ▶ tippen.');
+    }
+  }
+
+  function applyFx() {
+    const s = fxSettings, on = fxEnabled;
+    const shifter = !!(fx && fx.useWorklets);
+    // Tempo über die Abspielrate. Gekoppelt = Tape-Effekt (Tonhöhe geht mit),
+    // getrennt = der Pitch-Shifter setzt die Tonhöhe danach (wie im Editor).
+    const rate = on ? s.speedRate : 1;
+    const preserve = !on || (!s.pitchCoupled && !shifter);
+    audio.preservesPitch = preserve;
+    audio.mozPreservesPitch = preserve;
+    audio.webkitPreservesPitch = preserve;
+    audio.defaultPlaybackRate = rate;
+    if (Math.abs(audio.playbackRate - rate) > 0.0001) audio.playbackRate = rate;
+    if (fx) {
+      FX.applyGraphParams(fx.nodes, fx.ctx, s, { bypassed: !on, smooth: true });
+      refreshFades();
+    }
+    updateFxUI();
+  }
+
+  // Ein-/Ausblenden pro Titel (gleiche Berechnung wie im Editor)
+  function refreshFades() {
+    if (!fx) return;
+    const g = fx.nodes.fadeGain.gain, now = fx.ctx.currentTime, d = audio.duration;
+    if (!fxEnabled || audio.loop || !isFinite(d) || d <= 0) {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(1, now);
+      return;
+    }
+    FX.scheduleFades(g, fxSettings, now, audio.currentTime, audio.playbackRate || 1, d, true);
+  }
+
+  function fxSummary(s) {
+    const parts = [];
+    if (s.volumePercent !== 100) parts.push(`Lautstärke ${s.volumePercent} %`);
+    if (s.speedRate !== 1 || s.pitchSemitones !== 0) {
+      const semis = `${s.pitchSemitones > 0 ? '+' : ''}${s.pitchSemitones.toFixed(1)} Halbtöne`;
+      parts.push(s.pitchCoupled ? `Tempo & Tonhöhe ${s.speedRate.toFixed(2)}x` : `Tempo ${s.speedRate.toFixed(2)}x, ${semis}`);
+    }
+    if (s.macroBass || s.macroTreble || s.eqGains.some(g => g)) parts.push('Equalizer');
+    if (s.pan) parts.push('Panorama');
+    if (s.reverbWet) parts.push(`Hall ${Math.round(s.reverbWet * 100)} %`);
+    if (s.delayWet) parts.push(`Echo ${Math.round(s.delayWet * 100)} %`);
+    if (s.fadeInSec || s.fadeOutSec) parts.push('Ein-/Ausblenden');
+    if (!s.limiterEnabled) parts.push('Limiter aus');
+    return parts;
+  }
+
+  function updateFxUI() {
+    const parts = fxSummary(fxSettings);
+    const b = $('btnFx');
+    b.textContent = fxEnabled ? '🎛 Effekte an' : '🎛 Effekte aus';
+    b.classList.toggle('active', fxEnabled && parts.length > 0);
+    b.setAttribute('aria-pressed', String(fxEnabled));
+    b.title = parts.length ? `Aktiv aus dem Editor: ${parts.join(', ')}` : 'Im Editor sind keine Effekte eingestellt';
+    $('fxInfo').textContent = !parts.length ? 'keine (neutral)'
+      : `${parts.join(', ')}${fxEnabled ? '' : ' – gerade ausgeschaltet'}`;
+  }
+
+  $('btnFx').addEventListener('click', async () => {
+    fxEnabled = !fxEnabled;
+    // Wird gerade abgespielt und braucht jetzt die Engine: sofort einschalten
+    if (needsGraph() && !fx && !audio.paused) {
+      try { await ensureFx(); await resumeFx(); } catch (e) { console.warn(e); }
+    }
+    applyFx();
+    saveState();
+    toast(fxEnabled ? (fxSummary(fxSettings).length ? 'Editor-Effekte gelten für alle Titel' : 'Effekte an – im Editor ist noch nichts eingestellt')
+      : 'Effekte aus – Titel klingen im Original');
+  });
+
+  // Änderungen im Editor (anderer Tab) sofort übernehmen
+  FX.onSettingsChange(async s => {
+    fxSettings = s;
+    if (needsGraph() && !fx && !audio.paused) {
+      try {
+        await ensureFx();
+        if (!(await resumeFx())) audio.pause();
+      } catch (e) { console.warn(e); }
+    }
+    applyFx();
+  });
+
+  audio.addEventListener('playing', refreshFades);
+  audio.addEventListener('seeked', refreshFades);
+  audio.addEventListener('ratechange', refreshFades);
+  audio.addEventListener('loadedmetadata', () => {
+    // Neue Quelle setzt die Abspielrate zurück
+    applyFx();
+  });
+  audio.addEventListener('loadstart', () => {
+    // Beim Titelwechsel nicht kurz in voller Lautstärke starten, wenn eingeblendet wird
+    if (fx && fxEnabled && fxSettings.fadeInSec > 0) {
+      const g = fx.nodes.fadeGain.gain;
+      g.cancelScheduledValues(fx.ctx.currentTime);
+      g.setValueAtTime(0, fx.ctx.currentTime);
+    }
+  });
+
+  // ---------------------------------------------------------------------
   // Media Session (Sperrbildschirm, Benachrichtigung, Medientasten)
   // ---------------------------------------------------------------------
   const ms = 'mediaSession' in navigator ? navigator.mediaSession : null;
@@ -1032,13 +1380,37 @@
     if (!ms) return;
     const t = state.tracks.get(state.currentId);
     if (t && typeof MediaMetadata !== 'undefined') {
-      ms.metadata = new MediaMetadata({ title: t.title, artist: t.folder || 'AudioCut Player', album: state.queueName });
+      const meta = { title: t.title, artist: t.folder || 'AudioCut Player', album: state.queueName };
+      ms.metadata = new MediaMetadata(meta);
+      // Cover für Sperrbildschirm / Benachrichtigung
+      if (t.cover) {
+        const id = t.id;
+        coverArtwork(id).then(artwork => {
+          if (artwork && state.currentId === id) ms.metadata = new MediaMetadata({ ...meta, artwork });
+        });
+      }
     } else if (!t) {
       ms.metadata = null;
     }
     ms.playbackState = !t ? 'none' : audio.paused ? 'paused' : 'playing';
     updatePositionState();
   }
+  // Data-URL statt blob:, weil manche Systeme blob:-Bilder dort nicht laden
+  const artworkCache = new Map();
+  function coverArtwork(id) {
+    if (!artworkCache.has(id)) {
+      artworkCache.set(id, Lib.getCover(id).then(blob => new Promise(resolve => {
+        if (!blob) { resolve(null); return; }
+        const r = new FileReader();
+        r.onload = () => resolve([{ src: r.result, sizes: '512x512', type: blob.type || 'image/jpeg' }]);
+        r.onerror = () => resolve(null);
+        r.readAsDataURL(blob);
+      })).catch(() => null));
+      if (artworkCache.size > 20) artworkCache.delete(artworkCache.keys().next().value);
+    }
+    return artworkCache.get(id);
+  }
+
   function updatePositionState() {
     if (!ms || !ms.setPositionState) return;
     const d = audio.duration;
@@ -1078,7 +1450,8 @@
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
         view: state.view, queue: state.queue, queueName: state.queueName, order2: state.order2, pos: state.pos,
-        time: audio.currentTime || 0, volume: Number(vol.value), shuffle: state.shuffle, repeat: state.repeat
+        time: audio.currentTime || 0, volume: Number(vol.value), shuffle: state.shuffle, repeat: state.repeat,
+        fxEnabled
       }));
     } catch (e) { /* Speicher voll oder gesperrt */ }
   }
@@ -1089,6 +1462,8 @@
     let s = null;
     try { s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { /* ignorieren */ }
     if (!s) return;
+    if (typeof s.fxEnabled === 'boolean') fxEnabled = s.fxEnabled;
+    applyFx();
     vol.value = clampNum(s.volume, 0, 100, 100);
     applyVolume();
     state.shuffle = !!s.shuffle;
@@ -1136,9 +1511,17 @@
 
   (async () => {
     try {
+      applyFx();
       await reload();
       await restoreState();
       render();
+      Lib.scanMissingCovers(t => {
+        state.tracks.set(t.id, t);
+        if (!t.cover) return;
+        forgetCover(t.id);
+        document.querySelectorAll(`.track[data-id="${CSS.escape(t.id)}"] .cover`).forEach(n => { n.textContent = ''; fillCover(n, t.id); });
+        if (t.id === state.currentId) updateNowPlaying();
+      }).catch(err => console.warn('Cover-Suche:', err));
     } catch (err) {
       console.error(err);
       toast('Die Bibliothek konnte nicht geöffnet werden. Privater Modus? Dann speichert der Browser evtl. nichts.');
