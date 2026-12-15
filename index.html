@@ -1279,7 +1279,19 @@
     if (!audioInitPromise) {
       audioInitPromise = (async () => {
         const Ctx = window.AudioContext || window.webkitAudioContext;
-        audioCtx = new Ctx({ latencyHint: 'interactive' });
+        // 'playback' = größere Puffer: weniger Aussetzer, auch wenn der Browser
+        // einen Hintergrund-Tab drosselt (Regler reagieren minimal träger)
+        audioCtx = new Ctx({ latencyHint: 'playback' });
+        // iOS/Safari: als Medienwiedergabe kennzeichnen (Stummschalter, Hintergrund)
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* nicht unterstützt */ }
+        // Unterbricht das System den Ton (Anruf, Bildschirmsperre, anderer Player),
+        // sauber pausieren statt eine laufende Wiedergabe vorzutäuschen
+        audioCtx.addEventListener('statechange', () => {
+          if (audioCtx.state !== 'running' && state.isPlaying) {
+            pausePlayback();
+            showToast('Wiedergabe vom System unterbrochen – zum Fortsetzen auf „Abspielen“ tippen.', '⏸');
+          }
+        });
         const useWorklets = await loadWorklets(audioCtx);
         nodes = buildGraph(audioCtx, useWorklets);
         nodes.useWorklets = useWorklets;
@@ -1381,6 +1393,7 @@
       sourceNode.playbackRate.setValueAtTime(rate, audioCtx.currentTime);
       if (state.hasVideo) setVideoRate(rate);
       refreshLiveFades();
+      updateMediaSession();
     }
   }
 
@@ -1688,11 +1701,50 @@
     if (state.hasVideo) setVideoTime(target);
     showPosition(target);
     if (wasPlaying) startPlayback();
+    else updateMediaSession();
   }
 
   function updatePlayButtonUI() {
     el.playIcon.textContent = state.isPlaying ? '⏸' : '▶';
     el.playLabel.textContent = state.isPlaying ? 'Pause' : 'Abspielen';
+    updateMediaSession();
+  }
+
+  // Media Session: Steuerung über Sperrbildschirm, Benachrichtigung, Medientasten
+  const mediaSession = 'mediaSession' in navigator ? navigator.mediaSession : null;
+  let mediaTitle = '';
+
+  function updateMediaSession() {
+    if (!mediaSession || !state.audioBuffer) return;
+    if (mediaTitle !== state.fileName && typeof MediaMetadata !== 'undefined') {
+      mediaTitle = state.fileName;
+      mediaSession.metadata = new MediaMetadata({ title: state.fileName, artist: 'AudioCut Studio' });
+    }
+    mediaSession.playbackState = state.isPlaying ? 'playing' : 'paused';
+    if (mediaSession.setPositionState) {
+      const duration = state.audioBuffer.duration;
+      try {
+        mediaSession.setPositionState({
+          duration,
+          playbackRate: state.isPlaying ? state.activeRate : 1,
+          position: clamp(getCurrentPlaybackPosition(), 0, duration)
+        });
+      } catch (e) { /* ungültige Werte ignorieren */ }
+    }
+  }
+
+  if (mediaSession) {
+    const handlers = {
+      play: () => startPlayback(),
+      pause: () => pausePlayback(),
+      stop: () => stopPlayback(),
+      seekbackward: d => seekTo(getCurrentPlaybackPosition() - ((d && d.seekOffset) || 5)),
+      seekforward: d => seekTo(getCurrentPlaybackPosition() + ((d && d.seekOffset) || 5)),
+      seekto: d => { if (d && isFinite(d.seekTime)) seekTo(d.seekTime); }
+    };
+    Object.entries(handlers).forEach(([action, fn]) => {
+      try { mediaSession.setActionHandler(action, fn); } catch (e) { /* Aktion nicht unterstützt */ }
+    });
   }
 
   // =========================================================================
