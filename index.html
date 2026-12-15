@@ -895,6 +895,7 @@
   </footer>
 
   <script src="./effects.js"></script>
+  <script src="./covers.js"></script>
   <script src="./library.js"></script>
   <script>
 /**
@@ -2144,7 +2145,8 @@
       el.saveEditedLabel.textContent = 'Speichere…';
       await AudioLibrary.requestPersistence();
       const file = new File([blob], `${state.fileName}_AudioCut.wav`, { type: 'audio/wav' });
-      const { added } = await AudioLibrary.addFiles([file]);
+      // Cover der Originaldatei für die bearbeitete Version übernehmen
+      const { added } = await AudioLibrary.addFiles([file], null, { coverSource: sourceFile });
       if (!added.length) throw new Error('Speichern fehlgeschlagen');
       AudioLibrary.notifyChange();
       showToast(peak > 1 ? 'Im Player gespeichert, aber übersteuert. Tipp: Limiter einschalten.'

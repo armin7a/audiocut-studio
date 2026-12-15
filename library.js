@@ -7,7 +7,7 @@
   'use strict';
 
   const DB_NAME = 'audiocut-library';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const MEDIA_EXT = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba|webm|mp4|m4v|mov|mkv)$/i;
 
   let dbPromise = null;
@@ -25,6 +25,7 @@
           if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('playlists')) db.createObjectStore('playlists', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('covers')) db.createObjectStore('covers', { keyPath: 'id' });
         };
         req.onsuccess = () => {
           const db = req.result;
@@ -92,12 +93,36 @@
     return name.replace(/\.[^/.]+$/, '').replace(/[_]+/g, ' ').trim() || name;
   }
 
+  const Covers = () => window.AudioCovers || null;
+  const dirOf = f => (f.webkitRelativePath || '').split('/').slice(0, -1).join('/');
+  const baseName = name => name.replace(/\.[^/.]+$/, '').toLowerCase();
+
   /**
    * Speichert Dateien in der Bibliothek. Nicht unterstützte Dateien werden übersprungen.
+   * Bilder (z. B. cover.jpg) werden als Cover für die Titel im selben Ordner benutzt.
+   * options.coverSource: Datei, aus der das Cover gelesen wird, wenn die Titel selbst keins haben.
    * onProgress(fertig, gesamt) meldet den Fortschritt.
    */
-  async function addFiles(fileList, onProgress) {
-    const files = Array.from(fileList).filter(isMediaFile);
+  async function addFiles(fileList, onProgress, options = {}) {
+    const all = Array.from(fileList);
+    const files = all.filter(isMediaFile);
+    const C = Covers();
+    const images = C ? all.filter(f => !isMediaFile(f) && C.isImageFile(f)) : [];
+
+    // Bilder je Ordner; gleichnamiges Bild (lied.mp3 + lied.jpg) hat Vorrang
+    const imagesByDir = new Map();
+    images.forEach(img => {
+      const d = dirOf(img);
+      if (!imagesByDir.has(d)) imagesByDir.set(d, []);
+      imagesByDir.get(d).push(img);
+    });
+    const normalized = new Map();
+    const normalizedImage = img => {
+      if (!normalized.has(img)) normalized.set(img, C.normalize(img));
+      return normalized.get(img);
+    };
+    let fallbackCover = null;
+
     const added = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -106,20 +131,93 @@
         id: newId(),
         name: file.name,
         title: titleFromName(file.name),
-        folder: (file.webkitRelativePath || '').split('/').slice(0, -1).join('/'),
+        folder: dirOf(file),
         type: file.type || '',
         size: file.size,
         duration,
-        addedAt: Date.now()
+        addedAt: Date.now(),
+        cover: null,
+        coverChecked: !!C
       };
-      await tx(['tracks', 'blobs'], 'readwrite', (tracks, blobs) => {
+
+      let cover = null;
+      if (C) {
+        const sameDir = imagesByDir.get(track.folder) || [];
+        const sameName = sameDir.find(img => baseName(img.name) === baseName(file.name));
+        if (sameName) {
+          const b = await normalizedImage(sameName);
+          if (b) cover = { blob: b, source: 'folder' };
+        }
+        if (!cover) cover = await C.coverForFile(file);
+        if (!cover && sameDir.length) {
+          const b = await normalizedImage(C.pickFolderImage(sameDir));
+          if (b) cover = { blob: b, source: 'folder' };
+        }
+        if (!cover && options.coverSource) {
+          if (!fallbackCover) fallbackCover = C.coverForFile(options.coverSource);
+          cover = await fallbackCover;
+        }
+      }
+      if (cover) track.cover = cover.source;
+
+      await tx(['tracks', 'blobs', 'covers'], 'readwrite', (tracks, blobs, covers) => {
         tracks.put(track);
         blobs.put({ id: track.id, blob: file });
+        if (cover) covers.put({ id: track.id, blob: cover.blob });
       });
       added.push(track);
       if (onProgress) onProgress(i + 1, files.length);
     }
-    return { added, skipped: fileList.length - files.length };
+    return { added, skipped: all.length - files.length - images.length, images: images.length };
+  }
+
+  async function getCover(id) {
+    const rec = await tx('covers', 'readonly', s => reqValue(s.get(id)));
+    return (await rec)?.blob || null;
+  }
+
+  // Eigenes Bild als Cover setzen (wird quadratisch auf max. 512 px verkleinert)
+  async function setCover(id, imageBlob) {
+    const C = Covers();
+    const blob = C && await C.normalize(imageBlob);
+    if (!blob) throw new Error('Bild konnte nicht gelesen werden');
+    const tracks = await listTracks();
+    const track = tracks.find(t => t.id === id);
+    if (!track) throw new Error('Titel nicht gefunden');
+    await tx(['tracks', 'covers'], 'readwrite', (ts, cs) => {
+      ts.put({ ...track, cover: 'custom', coverChecked: true });
+      cs.put({ id, blob });
+    });
+  }
+
+  async function removeCover(id) {
+    const tracks = await listTracks();
+    const track = tracks.find(t => t.id === id);
+    if (!track) return;
+    await tx(['tracks', 'covers'], 'readwrite', (ts, cs) => {
+      ts.put({ ...track, cover: null, coverChecked: true });
+      cs.delete(id);
+    });
+  }
+
+  /**
+   * Durchsucht ältere Titel (vor der Cover-Funktion gespeichert) nach eingebetteten Covern.
+   * onTrack(track) wird für jeden geprüften Titel aufgerufen.
+   */
+  async function scanMissingCovers(onTrack) {
+    const C = Covers();
+    if (!C) return;
+    const todo = (await listTracks()).filter(t => !t.coverChecked);
+    for (const track of todo) {
+      const blob = await getBlob(track.id);
+      const cover = blob ? await C.coverForFile(new File([blob], track.name, { type: track.type || blob.type })) : null;
+      const updated = { ...track, coverChecked: true, cover: cover ? cover.source : null };
+      await tx(['tracks', 'covers'], 'readwrite', (ts, cs) => {
+        ts.put(updated);
+        if (cover) cs.put({ id: track.id, blob: cover.blob });
+      });
+      if (onTrack) onTrack(updated);
+    }
   }
 
   async function listTracks() {
@@ -140,8 +238,8 @@
   async function deleteTracks(ids) {
     const remove = new Set(ids);
     const playlists = await listPlaylists();
-    await tx(['tracks', 'blobs', 'playlists'], 'readwrite', (tracks, blobs, pls) => {
-      ids.forEach(id => { tracks.delete(id); blobs.delete(id); });
+    await tx(['tracks', 'blobs', 'playlists', 'covers'], 'readwrite', (tracks, blobs, pls, covers) => {
+      ids.forEach(id => { tracks.delete(id); blobs.delete(id); covers.delete(id); });
       playlists.forEach(pl => {
         const kept = pl.trackIds.filter(id => !remove.has(id));
         if (kept.length !== pl.trackIds.length) pls.put({ ...pl, trackIds: kept });
@@ -194,6 +292,7 @@
 
   window.AudioLibrary = {
     isMediaFile, addFiles, listTracks, getBlob, updateTrack, deleteTracks,
+    getCover, setCover, removeCover, scanMissingCovers,
     listPlaylists, createPlaylist, savePlaylist, deletePlaylist,
     requestPersistence, storageEstimate, notifyChange, onChange
   };
