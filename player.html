@@ -262,6 +262,10 @@
         <div class="progress"><div id="uploadBar"></div></div>
       </div>
       <div id="storageInfo" class="storage"></div>
+      <div class="storage" style="margin-top:10px;">
+        <strong>Editor-Effekte:</strong> <span id="fxInfo">–</span><br />
+        <a href="./index.html" style="color:#fff;">Im Editor einstellen →</a>
+      </div>
     </aside>
 
     <section class="content panel" aria-live="polite">
@@ -309,6 +313,7 @@
       </div>
     </div>
     <div class="extras">
+      <button id="btnFx" class="pill small" type="button" aria-pressed="true" title="Einstellungen aus dem Editor auf alle Titel anwenden">🎛 Effekte an</button>
       <button id="btnMute" class="icon-btn" type="button" title="Stumm" aria-label="Stumm">🔊</button>
       <input id="volumeSlider" type="range" min="0" max="100" value="100" aria-label="Lautstärke" />
     </div>
@@ -319,6 +324,7 @@
 
   <audio id="audio" preload="auto"></audio>
 
+  <script src="./effects.js"></script>
   <script src="./library.js"></script>
   <script>
 (() => {
@@ -859,13 +865,7 @@
     updateNowPlaying();
     renderTracks();
     saveState();
-    if (autoplay) {
-      try {
-        await audio.play();
-      } catch (e) {
-        if (e && e.name === 'NotAllowedError') toast('Zum Starten auf ▶ tippen.');
-      }
-    }
+    if (autoplay) await playAudio();
   }
 
   function onTrackError() {
@@ -915,7 +915,7 @@
       if (ids.length) playFromView(0);
       return;
     }
-    if (audio.paused) audio.play().catch(() => {});
+    if (audio.paused) playAudio();
     else audio.pause();
   }
 
@@ -950,6 +950,7 @@
     b.classList.toggle('on', mode !== 'off');
     b.title = `Wiederholen: ${mode === 'off' ? 'aus' : mode === 'all' ? 'alle' : 'ein Titel'}`;
     audio.loop = mode === 'one';
+    if (typeof refreshFades === 'function') refreshFades();
     saveState();
   }
 
@@ -1025,6 +1026,168 @@
   audio.addEventListener('error', () => { if (audio.getAttribute('src')) onTrackError(); });
 
   // ---------------------------------------------------------------------
+  // Editor-Effekte auf alle Titel anwenden
+  // Ohne aktive Effekte spielt das <audio>-Element direkt (am stabilsten im
+  // Hintergrund). Sobald Effekte gebraucht werden, läuft es durch dieselbe
+  // Effekt-Engine wie Editor und WAV-Export (effects.js).
+  // ---------------------------------------------------------------------
+  const FX = window.AudioCutFX;
+  let fxSettings = FX.loadSettings();
+  let fxEnabled = true;
+  let fx = null;
+  let fxInit = null;
+
+  const needsGraph = () => fxEnabled && !FX.isNeutral(fxSettings);
+
+  function ensureFx() {
+    if (fx) return Promise.resolve(fx);
+    if (!fxInit) {
+      fxInit = (async () => {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) throw new Error('Web Audio nicht verfügbar');
+        const ctx = new Ctx({ latencyHint: 'playback' });
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* nicht unterstützt */ }
+        const useWorklets = await FX.loadWorklets(ctx);
+        const nodes = FX.buildGraph(ctx, useWorklets);
+        ctx.createMediaElementSource(audio).connect(nodes.input);
+        nodes.output.connect(ctx.destination);
+        // Hält das System den Ton an (Anruf, Sperre), Element pausieren statt stumm weiterlaufen
+        ctx.addEventListener('statechange', () => {
+          if (ctx.state !== 'running' && !audio.paused) {
+            audio.pause();
+            toast('Wiedergabe vom System unterbrochen – zum Fortsetzen ▶ tippen.');
+          }
+        });
+        fx = { ctx, nodes, useWorklets };
+        applyFx();
+        return fx;
+      })().catch(err => { fxInit = null; throw err; });
+    }
+    return fxInit;
+  }
+
+  async function resumeFx() {
+    if (!fx || fx.ctx.state === 'running') return true;
+    await Promise.race([fx.ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 800))]);
+    return fx.ctx.state === 'running';
+  }
+
+  // Startet die Wiedergabe – mit Effekt-Engine, wenn nötig
+  async function playAudio() {
+    if (needsGraph() || fx) {
+      try {
+        await ensureFx();
+        if (!(await resumeFx())) { toast('Zum Starten auf ▶ tippen.'); return; }
+      } catch (err) {
+        console.warn('Effekte nicht verfügbar, spiele ohne:', err);
+      }
+    }
+    try {
+      await audio.play();
+    } catch (e) {
+      if (e && e.name === 'NotAllowedError') toast('Zum Starten auf ▶ tippen.');
+    }
+  }
+
+  function applyFx() {
+    const s = fxSettings, on = fxEnabled;
+    const shifter = !!(fx && fx.useWorklets);
+    // Tempo über die Abspielrate. Gekoppelt = Tape-Effekt (Tonhöhe geht mit),
+    // getrennt = der Pitch-Shifter setzt die Tonhöhe danach (wie im Editor).
+    const rate = on ? s.speedRate : 1;
+    const preserve = !on || (!s.pitchCoupled && !shifter);
+    audio.preservesPitch = preserve;
+    audio.mozPreservesPitch = preserve;
+    audio.webkitPreservesPitch = preserve;
+    audio.defaultPlaybackRate = rate;
+    if (Math.abs(audio.playbackRate - rate) > 0.0001) audio.playbackRate = rate;
+    if (fx) {
+      FX.applyGraphParams(fx.nodes, fx.ctx, s, { bypassed: !on, smooth: true });
+      refreshFades();
+    }
+    updateFxUI();
+  }
+
+  // Ein-/Ausblenden pro Titel (gleiche Berechnung wie im Editor)
+  function refreshFades() {
+    if (!fx) return;
+    const g = fx.nodes.fadeGain.gain, now = fx.ctx.currentTime, d = audio.duration;
+    if (!fxEnabled || audio.loop || !isFinite(d) || d <= 0) {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(1, now);
+      return;
+    }
+    FX.scheduleFades(g, fxSettings, now, audio.currentTime, audio.playbackRate || 1, d, true);
+  }
+
+  function fxSummary(s) {
+    const parts = [];
+    if (s.volumePercent !== 100) parts.push(`Lautstärke ${s.volumePercent} %`);
+    if (s.speedRate !== 1 || s.pitchSemitones !== 0) {
+      const semis = `${s.pitchSemitones > 0 ? '+' : ''}${s.pitchSemitones.toFixed(1)} Halbtöne`;
+      parts.push(s.pitchCoupled ? `Tempo & Tonhöhe ${s.speedRate.toFixed(2)}x` : `Tempo ${s.speedRate.toFixed(2)}x, ${semis}`);
+    }
+    if (s.macroBass || s.macroTreble || s.eqGains.some(g => g)) parts.push('Equalizer');
+    if (s.pan) parts.push('Panorama');
+    if (s.reverbWet) parts.push(`Hall ${Math.round(s.reverbWet * 100)} %`);
+    if (s.delayWet) parts.push(`Echo ${Math.round(s.delayWet * 100)} %`);
+    if (s.fadeInSec || s.fadeOutSec) parts.push('Ein-/Ausblenden');
+    if (!s.limiterEnabled) parts.push('Limiter aus');
+    return parts;
+  }
+
+  function updateFxUI() {
+    const parts = fxSummary(fxSettings);
+    const b = $('btnFx');
+    b.textContent = fxEnabled ? '🎛 Effekte an' : '🎛 Effekte aus';
+    b.classList.toggle('active', fxEnabled && parts.length > 0);
+    b.setAttribute('aria-pressed', String(fxEnabled));
+    b.title = parts.length ? `Aktiv aus dem Editor: ${parts.join(', ')}` : 'Im Editor sind keine Effekte eingestellt';
+    $('fxInfo').textContent = !parts.length ? 'keine (neutral)'
+      : `${parts.join(', ')}${fxEnabled ? '' : ' – gerade ausgeschaltet'}`;
+  }
+
+  $('btnFx').addEventListener('click', async () => {
+    fxEnabled = !fxEnabled;
+    // Wird gerade abgespielt und braucht jetzt die Engine: sofort einschalten
+    if (needsGraph() && !fx && !audio.paused) {
+      try { await ensureFx(); await resumeFx(); } catch (e) { console.warn(e); }
+    }
+    applyFx();
+    saveState();
+    toast(fxEnabled ? (fxSummary(fxSettings).length ? 'Editor-Effekte gelten für alle Titel' : 'Effekte an – im Editor ist noch nichts eingestellt')
+      : 'Effekte aus – Titel klingen im Original');
+  });
+
+  // Änderungen im Editor (anderer Tab) sofort übernehmen
+  FX.onSettingsChange(async s => {
+    fxSettings = s;
+    if (needsGraph() && !fx && !audio.paused) {
+      try {
+        await ensureFx();
+        if (!(await resumeFx())) audio.pause();
+      } catch (e) { console.warn(e); }
+    }
+    applyFx();
+  });
+
+  audio.addEventListener('playing', refreshFades);
+  audio.addEventListener('seeked', refreshFades);
+  audio.addEventListener('ratechange', refreshFades);
+  audio.addEventListener('loadedmetadata', () => {
+    // Neue Quelle setzt die Abspielrate zurück
+    applyFx();
+  });
+  audio.addEventListener('loadstart', () => {
+    // Beim Titelwechsel nicht kurz in voller Lautstärke starten, wenn eingeblendet wird
+    if (fx && fxEnabled && fxSettings.fadeInSec > 0) {
+      const g = fx.nodes.fadeGain.gain;
+      g.cancelScheduledValues(fx.ctx.currentTime);
+      g.setValueAtTime(0, fx.ctx.currentTime);
+    }
+  });
+
+  // ---------------------------------------------------------------------
   // Media Session (Sperrbildschirm, Benachrichtigung, Medientasten)
   // ---------------------------------------------------------------------
   const ms = 'mediaSession' in navigator ? navigator.mediaSession : null;
@@ -1078,7 +1241,8 @@
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
         view: state.view, queue: state.queue, queueName: state.queueName, order2: state.order2, pos: state.pos,
-        time: audio.currentTime || 0, volume: Number(vol.value), shuffle: state.shuffle, repeat: state.repeat
+        time: audio.currentTime || 0, volume: Number(vol.value), shuffle: state.shuffle, repeat: state.repeat,
+        fxEnabled
       }));
     } catch (e) { /* Speicher voll oder gesperrt */ }
   }
@@ -1089,6 +1253,8 @@
     let s = null;
     try { s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { /* ignorieren */ }
     if (!s) return;
+    if (typeof s.fxEnabled === 'boolean') fxEnabled = s.fxEnabled;
+    applyFx();
     vol.value = clampNum(s.volume, 0, 100, 100);
     applyVolume();
     state.shuffle = !!s.shuffle;
@@ -1136,6 +1302,7 @@
 
   (async () => {
     try {
+      applyFx();
       await reload();
       await restoreState();
       render();
