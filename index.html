@@ -1,0 +1,2479 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AudioCut Studio – Equalizer, Pitch &amp; Tempo im Browser</title>
+  <meta name="description" content="Kostenloser Audio-Editor im Browser: 10-Band-Equalizer, Tonhöhe und Tempo, Lautstärke bis 500 %, Hall, Echo, Fades und WAV-Export. Dateien bleiben auf deinem Gerät." />
+  <meta name="theme-color" content="#7d92a6" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232a3a50'/%3E%3Cpath d='M7 13v6M12 8v16M17 11v10M22 6v20M27 13v6' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --glass-bg: rgba(28, 38, 52, 0.48);
+      --glass-card: rgba(24, 34, 48, 0.44);
+      --glass-pill: rgba(255, 255, 255, 0.16);
+      --glass-border: rgba(255, 255, 255, 0.55);
+      --glass-border-strong: rgba(255, 255, 255, 0.78);
+    }
+
+    body {
+      background-color: #8b9eb0;
+      color: #ffffff;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+    }
+
+    /* Fotorealistischer Bokeh-Studio-Hintergrund (Nebelblau, Silbergrau, Warmweiß & Tageslicht) */
+    .liquid-studio-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 18% 12%, rgba(226, 236, 245, 0.92) 0%, rgba(164, 182, 198, 0.45) 38%, transparent 70%),
+        radial-gradient(ellipse at 82% 22%, rgba(205, 219, 232, 0.85) 0%, rgba(132, 152, 171, 0.4) 45%, transparent 75%),
+        radial-gradient(ellipse at 50% 95%, rgba(235, 231, 224, 0.9) 0%, rgba(188, 196, 204, 0.55) 45%, transparent 80%),
+        linear-gradient(160deg, #9fb2c4 0%, #7d92a6 42%, #8e9eab 72%, #c9c8c4 100%);
+    }
+
+    /* Subtile architektonische Fenster-Lichtschächte & Bokeh-Tiefenunschärfe */
+    .bokeh-layer {
+      position: absolute;
+      border-radius: 9999px;
+      filter: blur(55px);
+      pointer-events: none;
+    }
+
+    .bokeh-window-light {
+      width: 46vw;
+      height: 75vh;
+      top: -10vh;
+      left: 8vw;
+      border-radius: 40px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.65) 0%, rgba(215, 229, 242, 0.25) 100%);
+      transform: rotate(-8deg);
+      filter: blur(48px);
+    }
+
+    .bokeh-foliage-soft {
+      width: 34vw;
+      height: 34vw;
+      top: 12vh;
+      right: -4vw;
+      background: radial-gradient(circle, rgba(138, 158, 146, 0.42) 0%, rgba(110, 128, 138, 0.12) 60%, transparent 75%);
+      filter: blur(42px);
+    }
+
+    .bokeh-desk-glow {
+      width: 70vw;
+      height: 28vh;
+      bottom: -8vh;
+      left: 15vw;
+      background: radial-gradient(ellipse, rgba(247, 244, 238, 0.85) 0%, rgba(210, 214, 219, 0.2) 70%, transparent 100%);
+      filter: blur(45px);
+    }
+
+    /* Kontrastoptimiertes Liquid Glass (abgetönte Milchglas-Tiefe + helle Lichtkanten) */
+    .liquid-panel {
+      position: relative;
+      background: linear-gradient(145deg, rgba(28, 38, 52, 0.50) 0%, rgba(42, 54, 72, 0.42) 55%, rgba(30, 41, 59, 0.48) 100%);
+      backdrop-filter: blur(32px) saturate(160%);
+      -webkit-backdrop-filter: blur(32px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      contain: layout style paint;
+      transform: translateZ(0);
+      box-shadow:
+        0 20px 50px -12px rgba(15, 23, 42, 0.34),
+        0 4px 16px rgba(15, 23, 42, 0.16),
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.65),
+        inset 0 -1px 1px rgba(255, 255, 255, 0.22);
+    }
+
+    /* GPU-beschleunigte Pegel- und Playhead-Elemente für konstante 144fps */
+    .gpu-meter-fill {
+      width: 100%;
+      height: 100%;
+      transform-origin: left center;
+      transform: scaleX(0) translateZ(0);
+      will-change: transform;
+    }
+
+    .gpu-playhead {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: 0;
+      width: 2.5px;
+      border-radius: 9999px;
+      background: #ffffff;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.95);
+      pointer-events: none;
+      transform: translate3d(0px, 0, 0);
+      will-change: transform;
+    }
+
+    .liquid-subcard {
+      position: relative;
+      background: linear-gradient(160deg, rgba(22, 31, 45, 0.46) 0%, rgba(36, 48, 66, 0.38) 100%);
+      backdrop-filter: blur(26px) saturate(150%);
+      -webkit-backdrop-filter: blur(26px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      box-shadow:
+        0 10px 28px -8px rgba(15, 23, 42, 0.24),
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.55);
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease, border-color 0.25s ease;
+    }
+
+    .liquid-subcard:hover {
+      border-color: rgba(255, 255, 255, 0.68);
+      background: linear-gradient(160deg, rgba(26, 36, 52, 0.52) 0%, rgba(42, 56, 76, 0.44) 100%);
+    }
+
+    /* Kreisförmige halbtransparente Icon-Badges */
+    .glass-icon-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 4px 12px rgba(15, 23, 42, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    /* Glass Pill Button mit klarem Kontrast */
+    .glass-pill-btn {
+      background: rgba(22, 32, 46, 0.42);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.50);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 18px rgba(15, 23, 42, 0.16);
+      color: #ffffff;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+    }
+    .glass-pill-btn:hover:not(:disabled) {
+      background: rgba(34, 48, 68, 0.58);
+      border-color: rgba(255, 255, 255, 0.78);
+      transform: translateY(-1px) scale(1.015);
+    }
+    .glass-pill-btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    /* Aktive Buttons & Presets: strahlend weiße Pill-Fläche mit tiefdunkler Schrift (#0F172A) */
+    .glass-pill-active {
+      background: #ffffff !important;
+      border-color: #ffffff !important;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25), inset 0 1px 1px #ffffff !important;
+      color: #0f172a !important;
+      text-shadow: none !important;
+      font-weight: 600 !important;
+    }
+    .glass-pill-active:hover:not(:disabled) {
+      background: #f1f5f9 !important;
+      color: #0f172a !important;
+    }
+
+    /* Kontrastreiche Slider-Tracks & griffige weiße Regler */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.38);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 21px;
+      width: 21px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e2e8f0 100%);
+      border: 1.5px solid #ffffff;
+      margin-top: -8px;
+      box-shadow:
+        0 4px 12px rgba(15, 23, 42, 0.42),
+        0 1px 3px rgba(15, 23, 42, 0.25),
+        inset 0 1px 1px #ffffff;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+    }
+
+    input[type="range"]:hover::-webkit-slider-thumb {
+      transform: scale(1.14);
+      box-shadow:
+        0 6px 18px rgba(255, 255, 255, 0.55),
+        0 2px 6px rgba(15, 23, 42, 0.35);
+    }
+
+    input[type="range"]:active::-webkit-slider-thumb {
+      transform: scale(1.2);
+    }
+
+    /* Firefox */
+    input[type="range"]::-moz-range-track {
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.38);
+    }
+    input[type="range"]::-moz-range-thumb {
+      height: 19px;
+      width: 19px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 1.5px solid #ffffff;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.42);
+    }
+
+    /* Sichtbarer Tastatur-Fokus */
+    button:focus-visible, select:focus-visible, input:focus-visible,
+    [role="button"]:focus-visible, [role="slider"]:focus-visible,
+    #limiterToggle:focus-visible + div {
+      outline: 2px solid #ffffff;
+      outline-offset: 3px;
+    }
+
+    #dropZone.is-dragover {
+      background: rgba(34, 48, 68, 0.72);
+      border-color: #ffffff;
+      border-style: dashed;
+    }
+
+    .gpu-meter-fill.is-clipping {
+      background: #f87171;
+    }
+
+    #waveformContainer {
+      touch-action: pan-y;
+    }
+
+    /* Video-Ansicht: normal / vergrößert / Vollbild */
+    #videoViewport, #videoViewport video {
+      max-height: 360px;
+    }
+    #videoViewport.is-expanded, #videoViewport.is-expanded video {
+      max-height: 80vh;
+    }
+    #videoViewport:fullscreen, #videoViewport:fullscreen video {
+      max-height: none;
+      width: 100%;
+      height: 100%;
+      border-radius: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+
+    /* Vertical EQ Faders */
+    .eq-slider-wrapper {
+      height: 145px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    input[type="range"].vertical-eq {
+      width: 130px;
+      flex-shrink: 0;
+      touch-action: none;
+      transform: rotate(-90deg);
+      transform-origin: center;
+    }
+
+    /* Select Dropdown im kontraststarken Liquid Glass Stil */
+    select.glass-select option {
+      background-color: #1e293b;
+      color: #ffffff;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.25);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.45);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.68);
+    }
+  </style>
+  <!-- Tailwind CSS v3 (MIT), vorab generiert -->
+  <style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, system-ui, sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:"SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0, 0, 0, 0);white-space:nowrap;border-width:0}.pointer-events-none{pointer-events:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.bottom-3{bottom:0.75rem}.bottom-5{bottom:1.25rem}.left-0{left:0px}.left-1\/2{left:50%}.left-3{left:0.75rem}.left-5{left:1.25rem}.right-0{right:0px}.right-3{right:0.75rem}.right-5{right:1.25rem}.top-0{top:0px}.z-40{z-index:40}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-2{margin-bottom:0.5rem}.mb-2\.5{margin-bottom:0.625rem}.mb-4{margin-bottom:1rem}.mt-0\.5{margin-top:0.125rem}.mt-1\.5{margin-top:0.375rem}.mt-2{margin-top:0.5rem}.mt-4{margin-top:1rem}.mt-1{margin-top:0.25rem}.block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.aspect-video{aspect-ratio:16 / 9}.\!h-11{height:2.75rem !important}.h-2{height:0.5rem}.h-2\.5{height:0.625rem}.h-28{height:7rem}.h-3\.5{height:0.875rem}.h-4{height:1rem}.h-5{height:1.25rem}.h-7{height:1.75rem}.h-full{height:100%}.min-h-screen{min-height:100vh}.\!w-11{width:2.75rem !important}.w-12{width:3rem}.w-2{width:0.5rem}.w-3\.5{width:0.875rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-72{width:18rem}.w-full{width:100%}.min-w-0{min-width:0px}.min-w-\[660px\]{min-width:660px}.max-w-7xl{max-width:80rem}.max-w-\[calc\(100vw-2\.5rem\)\]{max-width:calc(100vw - 2.5rem)}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite}.cursor-pointer{cursor:pointer}.resize{resize:both}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-10{grid-template-columns:repeat(10, minmax(0, 1fr))}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.grid-cols-4{grid-template-columns:repeat(4, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-stretch{align-items:stretch}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-3\.5{gap:0.875rem}.gap-4{gap:1rem}.gap-6{gap:1.5rem}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-3\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.875rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.875rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.space-y-5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.25rem * var(--tw-space-y-reverse))}.space-y-6 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.5rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded-3xl{border-radius:1.5rem}.rounded-\[14px\]{border-radius:14px}.rounded-\[20px\]{border-radius:20px}.rounded-\[22px\]{border-radius:22px}.rounded-\[24px\]{border-radius:24px}.rounded-\[26px\]{border-radius:26px}.rounded-\[28px\]{border-radius:28px}.rounded-\[30px\]{border-radius:30px}.rounded-full{border-radius:9999px}.rounded-2xl{border-radius:1rem}.border{border-width:1px}.border-white\/35{border-color:rgb(255 255 255 / 0.35)}.border-white\/40{border-color:rgb(255 255 255 / 0.4)}.border-white\/45{border-color:rgb(255 255 255 / 0.45)}.border-white\/60{border-color:rgb(255 255 255 / 0.6)}.border-white\/25{border-color:rgb(255 255 255 / 0.25)}.bg-emerald-400{--tw-bg-opacity:1;background-color:rgb(52 211 153 / var(--tw-bg-opacity, 1))}.bg-emerald-500{--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.bg-emerald-500\/80{background-color:rgb(16 185 129 / 0.8)}.bg-slate-950{--tw-bg-opacity:1;background-color:rgb(2 6 23 / var(--tw-bg-opacity, 1))}.bg-slate-950\/35{background-color:rgb(2 6 23 / 0.35)}.bg-slate-950\/45{background-color:rgb(2 6 23 / 0.45)}.bg-slate-950\/50{background-color:rgb(2 6 23 / 0.5)}.bg-slate-950\/65{background-color:rgb(2 6 23 / 0.65)}.bg-slate-950\/75{background-color:rgb(2 6 23 / 0.75)}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-slate-950\/25{background-color:rgb(2 6 23 / 0.25)}.bg-white\/70{background-color:rgb(255 255 255 / 0.7)}.object-contain{object-fit:contain}.p-0\.5{padding:0.125rem}.p-1{padding:0.25rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.px-7{padding-left:1.75rem;padding-right:1.75rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.py-5{padding-top:1.25rem;padding-bottom:1.25rem}.px-1{padding-left:0.25rem;padding-right:0.25rem}.pb-1\.5{padding-bottom:0.375rem}.pl-1{padding-left:0.25rem}.pt-1{padding-top:0.25rem}.pt-3{padding-top:0.75rem}.text-center{text-align:center}.text-right{text-align:right}.font-mono{font-family:"SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace}.text-4xl{font-size:2.25rem;line-height:2.5rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.tracking-tight{letter-spacing:-0.025em}.tracking-wider{letter-spacing:0.05em}.text-emerald-300{--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}.text-slate-900{--tw-text-opacity:1;color:rgb(15 23 42 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-white\/75{color:rgb(255 255 255 / 0.75)}.text-white\/85{color:rgb(255 255 255 / 0.85)}.text-white\/90{color:rgb(255 255 255 / 0.9)}.text-white\/95{color:rgb(255 255 255 / 0.95)}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.opacity-90{opacity:0.9}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-\[0_0_10px_rgba\(255\2c 255\2c 255\2c 0\.9\)\]{--tw-shadow:0 0 10px rgba(255,255,255,0.9);--tw-shadow-colored:0 0 10px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-opacity{transition-property:opacity;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-300{transition-duration:300ms}.selection\:bg-white\/30 *::selection{background-color:rgb(255 255 255 / 0.3)}.selection\:text-white *::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.selection\:bg-white\/30::selection{background-color:rgb(255 255 255 / 0.3)}.selection\:text-white::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.after\:absolute::after{content:var(--tw-content);position:absolute}.after\:left-\[2px\]::after{content:var(--tw-content);left:2px}.after\:top-\[2px\]::after{content:var(--tw-content);top:2px}.after\:h-6::after{content:var(--tw-content);height:1.5rem}.after\:w-6::after{content:var(--tw-content);width:1.5rem}.after\:rounded-full::after{content:var(--tw-content);border-radius:9999px}.after\:bg-white::after{content:var(--tw-content);--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.after\:shadow-md::after{content:var(--tw-content);--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.after\:transition-all::after{content:var(--tw-content);transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.after\:content-\[\'\'\]::after{--tw-content:'';content:var(--tw-content)}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.focus\:border-white:focus{--tw-border-opacity:1;border-color:rgb(255 255 255 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.disabled\:cursor-not-allowed:disabled{cursor:not-allowed}.disabled\:opacity-45:disabled{opacity:0.45}.group:hover .group-hover\:opacity-100{opacity:1}.peer:checked ~ .peer-checked\:bg-emerald-500\/80{background-color:rgb(16 185 129 / 0.8)}.peer:checked ~ .peer-checked\:after\:translate-x-5::after{content:var(--tw-content);--tw-translate-x:1.25rem;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.peer:focus ~ .peer-focus\:outline-none{outline:2px solid transparent;outline-offset:2px}@media (min-width: 640px){.sm\:sticky{position:sticky}.sm\:block{display:block}.sm\:w-80{width:20rem}.sm\:max-w-sm{max-width:24rem}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.sm\:flex-row{flex-direction:row}.sm\:items-center{align-items:center}.sm\:gap-2\.5{gap:0.625rem}.sm\:p-6{padding:1.5rem}.sm\:p-7{padding:1.75rem}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:px-7{padding-left:1.75rem;padding-right:1.75rem}.sm\:pt-4{padding-top:1rem}.sm\:text-2xl{font-size:1.5rem;line-height:2rem}}@media (min-width: 768px){.md\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}}@media (min-width: 1024px){.lg\:col-span-5{grid-column:span 5 / span 5}.lg\:col-span-7{grid-column:span 7 / span 7}.lg\:w-72{width:18rem}.lg\:grid-cols-12{grid-template-columns:repeat(12, minmax(0, 1fr))}.lg\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.lg\:grid-cols-4{grid-template-columns:repeat(4, minmax(0, 1fr))}.lg\:grid-cols-6{grid-template-columns:repeat(6, minmax(0, 1fr))}.lg\:flex-row{flex-direction:row}.lg\:items-center{align-items:center}}</style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-white/30 selection:text-white">
+
+  <!-- Fotorealistischer Bokeh-Hintergrund wie im Referenzbild -->
+  <div class="liquid-studio-bg" aria-hidden="true">
+    <div class="bokeh-layer bokeh-window-light"></div>
+    <div class="bokeh-layer bokeh-foliage-soft"></div>
+    <div class="bokeh-layer bokeh-desk-glow"></div>
+  </div>
+
+  <!-- Top Floating Liquid Glass Header (inspiriert von "Liquid Glass UI Adoption") -->
+  <header class="sm:sticky top-0 z-40 px-3 sm:px-6 pt-3 sm:pt-4">
+    <div class="max-w-7xl mx-auto liquid-panel rounded-[30px] px-5 sm:px-7 py-4 flex flex-wrap items-center justify-between gap-4">
+      <!-- Brand Identity mit weißer Typografie & halbtransparentem Untertitel -->
+      <div class="flex items-center gap-3.5">
+        <div class="glass-icon-badge !w-11 !h-11">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2.5">
+            <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-white">
+              AudioCut Studio
+            </h1>
+            <span class="hidden sm:block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-slate-900 shadow-sm" style="text-shadow: none;">
+              Liquid Glass
+            </span>
+            <span id="fpsBadge" class="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-slate-950/45 border border-white/45 text-emerald-300" style="white-space: nowrap;" title="Aktuelle Bildrate der Anzeige">
+              – FPS
+            </span>
+          </div>
+          <p class="text-xs font-medium text-white/90 mt-0.5 hidden sm:block">
+            MP3 &amp; MP4 • 500% Boost • Tonhöhe &amp; Tempo • 10-Band EQ • WAV-Export
+          </p>
+        </div>
+      </div>
+
+      <!-- Global Glass Pill Actions -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button id="btnDemoTrack" class="glass-pill-btn px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2" title="Lädt einen synthetischen Studio-Beat zum sofortigen Testen">
+          <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span>Demo-Track</span>
+        </button>
+
+        <!-- A/B Bypass Pill Switch -->
+        <button id="btnBypass" aria-pressed="true" title="Zwischen Original und bearbeiteter Version umschalten" class="glass-pill-btn glass-pill-active px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2">
+          <span id="bypassDot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="bypassText">Bearbeitet (Effekte AN)</span>
+        </button>
+
+        <button id="btnResetAll" class="glass-pill-btn px-4 py-2 rounded-full text-xs font-medium" title="Alle Regler zurücksetzen">
+          ↺ Reset
+        </button>
+
+        <button id="btnExportWav" title="Speichert die bearbeitete Version" disabled class="glass-pill-btn glass-pill-active px-5 py-2 rounded-full text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span id="exportBtnLabel">Als WAV exportieren</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Floating Glass Toast Notification -->
+  <div id="toastBanner" role="status" aria-live="polite" class="fixed bottom-5 right-5 z-50 hidden max-w-[calc(100vw-2.5rem)] sm:max-w-sm liquid-panel px-4 py-3 rounded-3xl flex items-center gap-3">
+    <span id="toastIcon" class="text-base">✨</span>
+    <p id="toastMessage" class="text-xs font-semibold text-white leading-relaxed"></p>
+  </div>
+
+      <!-- Schwebender Bild-im-Bild Mini-Player (erscheint beim Scrollen zu den EQ- & Pitch-Reglern) -->
+      <div id="floatingVideoDock" class="hidden fixed bottom-5 left-5 z-40 w-72 sm:w-80 liquid-panel rounded-[22px] p-2.5 shadow-2xl border border-white/60 transition-all duration-300">
+        <div class="flex items-center justify-between px-1.5 pb-1.5 text-[11px] font-semibold text-white">
+          <span class="flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            Live Video-Vorschau
+          </span>
+          <div class="flex items-center gap-1.5">
+            <button id="btnDockPlayPause" aria-label="Abspielen / Pause" class="px-2.5 py-0.5 rounded-full bg-white text-slate-900 font-bold text-[10px]" style="text-shadow: none;">⏯</button>
+            <button id="btnDockClose" aria-label="Mini-Player ausblenden" class="px-2 py-0.5 rounded-full bg-slate-950/50 border border-white/40 text-white text-[10px]" title="Mini-Player ausblenden">✕</button>
+          </div>
+        </div>
+        <div class="relative w-full aspect-video bg-slate-950 rounded-[14px] overflow-hidden border border-white/35">
+          <canvas id="floatingVideoMirrorCanvas" class="w-full h-full object-contain block cursor-pointer"></canvas>
+        </div>
+      </div>
+
+  <!-- Main Studio Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-6">
+
+    <!-- 1. OVERVIEW / AUDIO-PLAYER & LIQUID AREA-CHART VISUALIZERS -->
+    <section class="liquid-panel rounded-[28px] p-5 sm:p-7 space-y-5">
+      <!-- Top Row: Pill-förmige Datei-Leiste & Peak Meter -->
+      <div class="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between">
+        <div id="dropZone" role="button" tabindex="0" aria-label="Audio- oder Videodatei auswählen" class="glass-pill-btn min-w-0 flex-1 rounded-full px-5 py-3 cursor-pointer flex items-center gap-4">
+          <input type="file" id="audioFileInput" accept="audio/*,video/*,.mp3,.mp4,.webm,.mov,.mkv,.wav,.ogg,.m4a,.flac" class="hidden" />
+          <div class="glass-icon-badge">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+          </div>
+          <div class="min-w-0 flex-1">
+            <p id="fileNameDisplay" class="text-sm font-semibold text-white truncate">
+              Audio- oder Videodatei (MP3 / MP4) hier ablegen oder auswählen…
+            </p>
+            <p id="fileMetaDisplay" class="text-xs font-medium text-white/90 truncate mt-0.5">
+              MP4, MOV, WebM, MP3, WAV, OGG, M4A, FLAC • 100% lokal im Browser
+            </p>
+          </div>
+          <span class="hidden sm:block px-4 py-1.5 rounded-full bg-white text-slate-900 text-xs font-semibold shrink-0 shadow-sm" style="text-shadow: none;">
+            Durchsuchen
+          </span>
+        </div>
+
+        <!-- Realtime Output Peak Meter -->
+        <div class="lg:w-72 liquid-subcard rounded-[24px] p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between text-xs mb-2">
+            <span class="text-white/90 font-semibold">Ausgangspegel</span>
+            <span id="peakDbDisplay" class="font-mono text-white font-semibold">-∞ dB</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-950/50 rounded-full overflow-hidden p-0.5 border border-white/40">
+            <div id="levelMeterBar" class="gpu-meter-fill rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.9)]"></div>
+          </div>
+          <div class="flex justify-between text-[10px] font-mono font-medium text-white/85 mt-1.5">
+            <span>-48 dB</span>
+            <span>-12 dB</span>
+            <span>0 dB</span>
+            <span class="text-white font-bold">PEAK</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Video Preview Stage (erscheint automatisch bei MP4/Video-Dateien) -->
+      <div id="videoStageCard" class="hidden liquid-subcard rounded-[26px] p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 text-white font-semibold">
+            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+            <span>Video-Vorschau (synchron zum Studio-Audio)</span>
+            <span id="videoResolutionBadge" class="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-950/45 border border-white/40 text-white/95">HD</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnToggleVideoFloat" class="glass-pill-btn glass-pill-active px-3 py-1 rounded-full text-[11px] font-semibold" title="Hält das Video beim Scrollen zu den EQ-Reglern schwebend sichtbar">
+              📌 Beim Scrollen mitführen: AN
+            </button>
+            <button id="btnToggleVideoSize" class="glass-pill-btn px-3 py-1 rounded-full text-[11px] font-semibold">
+              Ansicht vergrößern
+            </button>
+            <button id="btnVideoFullscreen" class="glass-pill-btn px-3 py-1 rounded-full text-[11px] font-semibold">
+              Vollbild
+            </button>
+          </div>
+        </div>
+        <div id="videoViewport" class="relative w-full bg-slate-950/75 rounded-[20px] overflow-hidden border border-white/35 flex items-center justify-center transition-all duration-300 group">
+          <video id="videoPreviewElement" class="w-full h-full object-contain block cursor-pointer" muted playsinline preload="auto"></video>
+          <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none opacity-90 group-hover:opacity-100 transition-opacity">
+            <span class="px-3 py-1 rounded-full bg-slate-950/65 backdrop-blur-md border border-white/35 text-[11px] font-mono font-semibold text-white">
+              Klick auf Video = Play / Pause
+            </span>
+            <span id="videoSyncStatusBadge" class="px-3 py-1 rounded-full bg-emerald-500/80 backdrop-blur-md border border-white/40 text-[11px] font-semibold text-white">
+              ● Live-Sync aktiv
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Waveform & Realtime Fluid Area-Chart -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Interactive Waveform -->
+        <div class="liquid-subcard rounded-[26px] p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between text-xs mb-2.5">
+            <div class="flex items-center gap-2 text-white font-semibold">
+              <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2" />
+              </svg>
+              <span title="Klicken oder ziehen zum Springen">Wellenform</span>
+            </div>
+            <div class="font-mono text-xs bg-slate-950/45 px-3 py-1 rounded-full border border-white/40 text-white" style="white-space: nowrap;">
+              <span id="currentTimeDisplay" class="font-semibold">00:00.0</span>
+              <span class="text-white/75"> / </span>
+              <span id="totalTimeDisplay" class="text-white/95">00:00.0</span>
+            </div>
+          </div>
+          <div id="waveformContainer" role="slider" tabindex="0" aria-label="Wiedergabeposition" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" class="relative w-full h-28 bg-slate-950/35 rounded-[20px] overflow-hidden border border-white/35 cursor-pointer">
+            <canvas id="waveformCanvas" class="w-full h-full block"></canvas>
+            <div id="waveformPlayhead" class="gpu-playhead"></div>
+          </div>
+        </div>
+
+        <!-- Realtime Liquid Area-Chart Spectrum -->
+        <div class="liquid-subcard rounded-[26px] p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between text-xs mb-2.5">
+            <div class="flex items-center gap-2 text-white font-semibold">
+              <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8" />
+              </svg>
+              <span>Frequenz-Overview</span>
+            </div>
+            <span class="font-mono text-[11px] font-medium text-white/90">32 Hz – 16 kHz</span>
+          </div>
+          <div class="relative w-full h-28 bg-slate-950/35 rounded-[20px] overflow-hidden border border-white/35">
+            <canvas id="spectrumCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Player Transport Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div class="flex items-center gap-2 sm:gap-2.5">
+          <button id="btnSkipBack" disabled class="glass-pill-btn px-4 py-2.5 rounded-full disabled:opacity-45 text-xs font-mono font-semibold" title="5 Sekunden zurück">
+            -5s
+          </button>
+
+          <button id="btnPlayPause" disabled class="glass-pill-btn glass-pill-active px-7 py-2.5 rounded-full disabled:opacity-45 font-semibold text-sm flex items-center gap-2">
+            <span id="playIcon">▶</span>
+            <span id="playLabel">Abspielen</span>
+          </button>
+
+          <button id="btnStop" disabled class="glass-pill-btn px-4 py-2.5 rounded-full disabled:opacity-45 text-xs font-semibold" title="Stopp">
+            ⏹ Stopp
+          </button>
+
+          <button id="btnSkipForward" disabled class="glass-pill-btn px-4 py-2.5 rounded-full disabled:opacity-45 text-xs font-mono font-semibold" title="5 Sekunden vor">
+            +5s
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="btnLoop" aria-pressed="false" class="glass-pill-btn px-4 py-2.5 rounded-full text-xs font-medium flex items-center gap-2">
+            <span>🔁</span>
+            <span>Loop: <strong id="loopStatusText" class="font-bold">AUS</strong></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ROW: 500% VOLUME BOOST & CAPCUT PITCH / SPEED -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- 500% VOLUME BOOST & STUDIO LIMITER (5 Columns) -->
+      <section class="lg:col-span-5 liquid-panel rounded-[28px] p-5 sm:p-7 flex flex-col justify-between space-y-5">
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-3">
+              <div class="glass-icon-badge">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                </svg>
+              </div>
+              <div>
+                <h2 class="text-base font-semibold text-white">Lautstärke-Boost</h2>
+                <p class="text-xs font-medium text-white/90">Bis zu 500% Verstärkung</p>
+              </div>
+            </div>
+            <button id="btnResetVolume" class="glass-pill-btn px-3 py-1 rounded-full text-xs font-semibold">Reset</button>
+          </div>
+
+          <!-- Große weiße Kennzahl -->
+          <div class="liquid-subcard rounded-[24px] p-4 mb-4 flex items-center justify-between">
+            <div>
+              <span id="volumePercentDisplay" class="text-4xl font-semibold font-mono tracking-tight text-white">100%</span>
+              <span class="text-xs font-medium text-white/90 block mt-0.5">Ausgangsverstärkung</span>
+            </div>
+            <div class="text-right">
+              <span id="volumeDbDisplay" class="text-xs font-mono font-semibold px-3 py-1 rounded-full bg-slate-950/45 border border-white/45 text-white">+0.0 dB</span>
+              <p id="boostWarningBadge" class="text-[11px] font-semibold text-white/90 mt-2">Normaler Pegel</p>
+            </div>
+          </div>
+
+          <!-- 0% to 500% Slider -->
+          <div class="space-y-2">
+            <input type="range" id="volumeSlider" aria-label="Lautstärke in Prozent" min="0" max="500" value="100" step="1" class="w-full" />
+            <div class="relative h-4 text-[11px] font-mono font-medium text-white/90">
+              <span class="absolute left-0">0%</span>
+              <span class="absolute -translate-x-1/2 text-white font-bold" style="left: 21.5%;">100%</span>
+              <span class="absolute left-1/2 -translate-x-1/2">250%</span>
+              <span class="absolute right-0 text-white font-bold">500% MAX</span>
+            </div>
+          </div>
+
+          <!-- Quick Preset Pills -->
+          <div class="grid grid-cols-4 gap-2 mt-4">
+            <button data-vol="100" class="vol-preset glass-pill-btn glass-pill-active py-2 rounded-full text-xs font-mono font-semibold">100%</button>
+            <button data-vol="200" class="vol-preset glass-pill-btn py-2 rounded-full text-xs font-mono font-semibold">200%</button>
+            <button data-vol="350" class="vol-preset glass-pill-btn py-2 rounded-full text-xs font-mono font-semibold">350%</button>
+            <button data-vol="500" class="vol-preset glass-pill-btn py-2 rounded-full text-xs font-mono font-semibold">500%</button>
+          </div>
+        </div>
+
+        <!-- Studio Limiter Toggle -->
+        <div class="liquid-subcard rounded-[24px] p-4 flex items-center justify-between gap-3">
+          <div>
+            <span class="text-xs font-semibold text-white block">Studio-Limiter (Clip-Schutz)</span>
+            <p class="text-[11px] font-medium text-white/90 mt-0.5">Verhindert Übersteuerung bei 200%–500%.</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input type="checkbox" id="limiterToggle" aria-label="Studio-Limiter" checked class="sr-only peer">
+            <div class="w-12 h-7 bg-slate-950/50 border border-white/45 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:shadow-md after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-emerald-500/80"></div>
+          </label>
+        </div>
+      </section>
+
+      <!-- CAPCUT PITCH (HÖHE / TIEFE) & TEMPO (7 Columns) -->
+      <section class="lg:col-span-7 liquid-panel rounded-[28px] p-5 sm:p-7 flex flex-col justify-between space-y-5">
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div class="flex items-center gap-3">
+              <div class="glass-icon-badge">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                </svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-base font-semibold text-white">Tonhöhe (Höhe / Tiefe) & Tempo</h2>
+                  <span class="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-slate-900" style="text-shadow: none;">CapCut Style</span>
+                </div>
+                <p id="pitchModeDesc" class="text-xs font-medium text-white/90 mt-0.5">Gekoppelt: Tonhöhe & Tempo bewegen sich zusammen</p>
+              </div>
+            </div>
+            <button id="btnResetPitch" class="glass-pill-btn px-3 py-1 rounded-full text-xs font-semibold">Reset</button>
+          </div>
+
+          <!-- Segmented Glass Control: Coupled vs Independent Granular Pitch-Shifter -->
+          <div class="liquid-subcard rounded-[24px] p-3.5 mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span class="text-xs font-semibold text-white pl-1">Tonhöhen-Modus</span>
+            <div class="flex rounded-full bg-slate-950/45 p-1 border border-white/40 shrink-0">
+              <button id="modeCoupledBtn" class="px-4 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-900 shadow-sm transition" style="text-shadow: none;">
+                Gekoppelt (Tape)
+              </button>
+              <button id="modeIndependentBtn" class="px-4 py-1.5 rounded-full text-xs font-medium text-white/90 hover:text-white transition">
+                Getrennt (Pitch-Shift)
+              </button>
+            </div>
+          </div>
+
+          <!-- Pitch & Speed Sliders -->
+          <div class="space-y-3.5">
+            <div class="liquid-subcard rounded-[24px] p-4">
+              <div class="flex items-center justify-between mb-2">
+                <label for="pitchSlider" class="text-xs font-semibold text-white">
+                  Tonhöhe (Tiefe ↔ Höhe)
+                </label>
+                <span id="pitchSemitoneDisplay" class="font-mono text-xs font-semibold px-3 py-0.5 rounded-full bg-slate-950/45 border border-white/45 text-white">
+                  0.0 Halbtöne (0%)
+                </span>
+              </div>
+              <input type="range" id="pitchSlider" min="-12" max="12" value="0" step="0.1" class="w-full" />
+              <div class="flex justify-between text-[11px] font-mono font-medium text-white/90 mt-1.5">
+                <span>-12 st (Sehr Tief)</span>
+                <span class="text-white font-bold">0 (Original)</span>
+                <span>+12 st (Sehr Hoch)</span>
+              </div>
+            </div>
+
+            <div class="liquid-subcard rounded-[24px] p-4">
+              <div class="flex items-center justify-between mb-2">
+                <label for="speedSlider" class="text-xs font-semibold text-white">
+                  Tempo / Geschwindigkeit
+                </label>
+                <span id="speedValueDisplay" class="font-mono text-xs font-semibold px-3 py-0.5 rounded-full bg-slate-950/45 border border-white/45 text-white">
+                  1.00x (100%)
+                </span>
+              </div>
+              <input type="range" id="speedSlider" min="0.5" max="2" value="1" step="0.01" class="w-full" />
+              <div class="relative h-4 text-[11px] font-mono font-medium text-white/90 mt-1.5">
+                <span class="absolute left-0">0.50x</span>
+                <span class="absolute -translate-x-1/2 text-white font-bold" style="left: 34%;">1.00x</span>
+                <span class="absolute right-0">2.00x (Schnell)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CapCut Schnell-Presets -->
+        <div>
+          <span class="text-[11px] font-semibold text-white/90 uppercase tracking-wider block mb-2">CapCut Schnell-Presets</span>
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            <button data-pitch="-4" data-speed="1.0" data-reverb="0" data-coupled="false" class="pitch-preset glass-pill-btn px-2.5 py-2 rounded-full text-xs font-semibold">
+              Tiefe Stimme
+            </button>
+            <button data-pitch="-2.5" data-speed="0.86" data-reverb="38" data-coupled="true" class="pitch-preset glass-pill-btn px-2.5 py-2 rounded-full text-xs font-semibold">
+              Slowed+Reverb
+            </button>
+            <button data-pitch="0" data-speed="1.0" data-reverb="0" data-coupled="true" class="pitch-preset glass-pill-btn glass-pill-active px-2.5 py-2 rounded-full text-xs font-semibold">
+              Normal
+            </button>
+            <button data-pitch="4" data-speed="1.0" data-reverb="0" data-coupled="false" class="pitch-preset glass-pill-btn px-2.5 py-2 rounded-full text-xs font-semibold">
+              Hohe Stimme
+            </button>
+            <button data-pitch="4" data-speed="1.26" data-reverb="0" data-coupled="true" class="pitch-preset glass-pill-btn px-2.5 py-2 rounded-full text-xs font-semibold">
+              Nightcore
+            </button>
+            <button data-pitch="8" data-speed="1.0" data-reverb="0" data-coupled="false" class="pitch-preset glass-pill-btn px-2.5 py-2 rounded-full text-xs font-semibold">
+              Chipmunk
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 3. HÖHEN & TIEFEN + 10-BAND GRAPHIC EQUALIZER -->
+    <section class="liquid-panel rounded-[28px] p-5 sm:p-7 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="glass-icon-badge">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-base font-semibold text-white">Höhen & Tiefen + 10-Band Equalizer</h2>
+            <p class="text-xs font-medium text-white/90 mt-0.5">Direkte Regler für Bass & Treble (-15 bis +15 dB) sowie 10 Frequenzbänder (32 Hz – 16 kHz).</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <select id="eqPresetSelect" aria-label="Equalizer-Preset" class="glass-select glass-pill-btn text-white text-xs font-semibold rounded-full px-4 py-2 focus:outline-none">
+            <option value="flat">Preset: Flat (Neutral)</option>
+            <option value="custom" hidden>Eigene Einstellung</option>
+            <option value="bassBoost">Preset: Bass Boost</option>
+            <option value="trebleBoost">Preset: Treble Boost</option>
+            <option value="vocalClarity">Preset: Vocal Clarity</option>
+            <option value="capcutBass">Preset: CapCut Bass</option>
+            <option value="podcast">Preset: Podcast</option>
+            <option value="club">Preset: Club</option>
+            <option value="soft">Preset: Soft / Warm</option>
+          </select>
+          <button id="btnResetEq" class="glass-pill-btn px-4 py-2 rounded-full text-xs font-semibold">
+            EQ Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Macro Bass & Treble Controls -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="liquid-subcard rounded-[24px] p-4">
+          <div class="flex items-center justify-between mb-2">
+            <label for="macroBassSlider" class="text-xs font-semibold text-white">
+              Tiefen (Bass / Low-Shelf)
+            </label>
+            <span id="macroBassDisplay" class="font-mono text-xs font-semibold px-3 py-0.5 rounded-full bg-slate-950/45 border border-white/45 text-white">0.0 dB</span>
+          </div>
+          <input type="range" id="macroBassSlider" min="-15" max="15" value="0" step="0.5" class="w-full" />
+          <div class="flex justify-between text-[11px] font-mono font-medium text-white/90 mt-1.5">
+            <span>-15 dB (Schlank)</span>
+            <span>0 dB</span>
+            <span>+15 dB (Sub-Bass)</span>
+          </div>
+        </div>
+
+        <div class="liquid-subcard rounded-[24px] p-4">
+          <div class="flex items-center justify-between mb-2">
+            <label for="macroTrebleSlider" class="text-xs font-semibold text-white">
+              Höhen (Treble / High-Shelf)
+            </label>
+            <span id="macroTrebleDisplay" class="font-mono text-xs font-semibold px-3 py-0.5 rounded-full bg-slate-950/45 border border-white/45 text-white">0.0 dB</span>
+          </div>
+          <input type="range" id="macroTrebleSlider" min="-15" max="15" value="0" step="0.5" class="w-full" />
+          <div class="flex justify-between text-[11px] font-mono font-medium text-white/90 mt-1.5">
+            <span>-15 dB (Sanft / Warm)</span>
+            <span>0 dB</span>
+            <span>+15 dB (Kristallklar)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 10-Band Equalizer Faders -->
+      <div class="liquid-subcard rounded-[26px] p-4 overflow-x-auto">
+        <div id="eqBandsContainer" class="min-w-[660px] grid grid-cols-10 gap-2.5 text-center">
+          <!-- Dynamically generated -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. WEITERE STUDIO-EFFEKTE & FADES -->
+    <section class="liquid-panel rounded-[28px] p-5 sm:p-7 space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="glass-icon-badge">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-base font-semibold text-white">Raumklang, Stereo-Panorama & Fades</h2>
+            <p class="text-xs font-medium text-white/90">Feinschliff & Ein-/Ausblendung für den Export</p>
+          </div>
+        </div>
+        <button id="btnResetFx" class="glass-pill-btn px-3.5 py-1.5 rounded-full text-xs font-semibold">Effekte Reset</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Stereo Pan -->
+        <div class="liquid-subcard rounded-[24px] p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-white">Stereo-Panorama</span>
+            <span id="panValueDisplay" class="font-mono text-xs font-semibold text-white">Mitte (0)</span>
+          </div>
+          <input type="range" id="panSlider" aria-label="Stereo-Panorama" min="-1" max="1" value="0" step="0.05" class="w-full" />
+          <div class="flex justify-between text-[11px] font-mono font-medium text-white/90">
+            <span>Links (L)</span>
+            <span>Mitte</span>
+            <span>Rechts (R)</span>
+          </div>
+        </div>
+
+        <!-- Reverb -->
+        <div class="liquid-subcard rounded-[24px] p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-white">Raumhall (Reverb)</span>
+            <span id="reverbValueDisplay" class="font-mono text-xs font-semibold text-white">0%</span>
+          </div>
+          <input type="range" id="reverbSlider" aria-label="Raumhall" min="0" max="100" value="0" step="1" class="w-full" />
+          <div class="flex justify-between text-[11px] font-mono font-medium text-white/90">
+            <span>Trocken (0%)</span>
+            <span>50%</span>
+            <span>Halle (100%)</span>
+          </div>
+        </div>
+
+        <!-- Echo / Delay -->
+        <div class="liquid-subcard rounded-[24px] p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-white">Echo (Delay)</span>
+            <span id="delayValueDisplay" class="font-mono text-xs font-semibold text-white">0%</span>
+          </div>
+          <input type="range" id="delaySlider" aria-label="Echo" min="0" max="80" value="0" step="1" class="w-full" />
+          <div class="flex justify-between text-[11px] font-mono font-medium text-white/90">
+            <span>Aus (0%)</span>
+            <span>40%</span>
+            <span>Stark (80%)</span>
+          </div>
+        </div>
+
+        <!-- Fade In & Fade Out -->
+        <div class="liquid-subcard rounded-[24px] p-4 space-y-2.5">
+          <span class="text-xs font-semibold text-white block">Fade-In & Fade-Out (Sek.)</span>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="fadeInInput" class="text-[11px] font-semibold text-white/90 block mb-1">Fade-In</label>
+              <input type="number" id="fadeInInput" min="0" max="30" step="0.5" value="0" class="w-full bg-slate-950/45 border border-white/45 rounded-full px-3 py-1.5 text-xs font-mono font-semibold text-white focus:outline-none focus:border-white" />
+            </div>
+            <div>
+              <label for="fadeOutInput" class="text-[11px] font-semibold text-white/90 block mb-1">Fade-Out</label>
+              <input type="number" id="fadeOutInput" min="0" max="30" step="0.5" value="0" class="w-full bg-slate-950/45 border border-white/45 rounded-full px-3 py-1.5 text-xs font-mono font-semibold text-white focus:outline-none focus:border-white" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Minimalist Footer -->
+  <footer class="py-5 px-6 text-center text-xs font-medium text-white">
+    AudioCut Studio • Liquid Glass Web Audio DSP • 100% lokale Verarbeitung im Browser
+  </footer>
+
+  <script>
+/**
+ * AudioCut Studio – Audio-Engine & UI
+ * Live-Wiedergabe und WAV-Export benutzen denselben Audio-Graphen (buildGraph),
+ * damit der Export genauso klingt wie die Vorschau.
+ */
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. KONFIGURATION & ZUSTAND
+  // =========================================================================
+  const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const EQ_LABELS = ['32 Hz', '64 Hz', '125 Hz', '250 Hz', '500 Hz', '1 kHz', '2 kHz', '4 kHz', '8 kHz', '16 kHz'];
+
+  const EQ_PRESETS = {
+    flat:         [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    bassBoost:    [10, 8.5, 6, 3, 0, 0, 0, 0, 1, 2],
+    trebleBoost:  [0, 0, 0, 0, 1, 2.5, 4.5, 6.5, 8.5, 9.5],
+    vocalClarity: [-3, -2, -1, 1, 3, 5, 6, 4.5, 2.5, 1],
+    capcutBass:   [11, 9.5, 6.5, 2, -1.5, 0, 1.5, 3, 4.5, 5],
+    podcast:      [3, 4, 2, -2, -1, 2, 4, 3, 1, 0],
+    club:         [8.5, 6.5, 3, -2, -3, -1, 2, 5, 7.5, 8.5],
+    soft:         [3.5, 2.5, 1.5, 0.5, 0, -1.5, -3, -4.5, -5.5, -6.5]
+  };
+
+  const MAX_FADE_SEC = 30;
+  const REVERB_SEC = 2.1;
+  const DELAY_TIME = 0.28;
+  const DELAY_FEEDBACK = 0.35;
+
+  const state = {
+    audioBuffer: null,
+    fileName: 'AudioCut_Studio',
+    hasVideo: false,
+    videoObjectUrl: null,
+    isVideoExpanded: false,
+    videoFloatEnabled: true,
+    isPlaying: false,
+    isLooping: false,
+    isBypassed: false,
+    isExporting: false,
+    startTime: 0,      // audioCtx-Zeit, zu der pauseOffset galt
+    pauseOffset: 0,    // Position in der Originaldatei (Sekunden)
+    activeRate: 1,     // tatsächlich laufende Abspielrate
+    volumePercent: 100,
+    limiterEnabled: true,
+    pitchSemitones: 0,
+    speedRate: 1,
+    pitchCoupled: true,
+    macroBass: 0,
+    macroTreble: 0,
+    eqGains: new Array(10).fill(0),
+    pan: 0,
+    reverbWet: 0,
+    delayWet: 0,
+    fadeInSec: 0,
+    fadeOutSec: 0
+  };
+
+  // =========================================================================
+  // 2. DOM-REFERENZEN & HILFSFUNKTIONEN
+  // =========================================================================
+  const el = {};
+  document.querySelectorAll('[id]').forEach(node => { el[node.id] = node; });
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const signed = (v, digits = 1) => `${v > 0 ? '+' : ''}${v.toFixed(digits)}`;
+
+  let toastTimer = null;
+  function showToast(msg, icon = '✨') {
+    el.toastIcon.textContent = icon;
+    el.toastMessage.textContent = msg;
+    el.toastBanner.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toastBanner.classList.add('hidden'), 3800);
+  }
+
+  function formatTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    // Erst auf Zehntel abschneiden, sonst entsteht z. B. "00:60.0"
+    const tenths = Math.floor(sec * 10 + 1e-6);
+    const m = Math.floor(tenths / 600);
+    const s = (tenths % 600) / 10;
+    return `${String(m).padStart(2, '0')}:${s.toFixed(1).padStart(4, '0')}`;
+  }
+
+  // =========================================================================
+  // 3. AUDIOWORKLETS: PITCH-SHIFTER & LOOKAHEAD-LIMITER
+  // =========================================================================
+  const WORKLET_CODE = `
+    // Verschiebt die Tonhöhe, indem eine Verzögerungsleitung schneller/langsamer
+    // gelesen wird. Läuft der Lesekopf aus dem Fenster, springt er an die
+    // ähnlichste Stelle (Kreuzkorrelation) und blendet dorthin über.
+    class PitchProcessor extends AudioWorkletProcessor {
+      static get parameterDescriptors() {
+        return [{ name: 'pitchFactor', defaultValue: 1, minValue: 0.25, maxValue: 4, automationRate: 'k-rate' }];
+      }
+      constructor() {
+        super();
+        this.size = 32768;
+        this.mask = this.size - 1;
+        this.rings = [new Float32Array(this.size), new Float32Array(this.size)];
+        this.mono = new Float32Array(this.size);
+        this.wp = 0;
+        this.N = Math.round(0.011 * sampleRate);
+        this.minJump = Math.round(0.020 * sampleRate);
+        this.maxJump = Math.round(0.042 * sampleRate);
+        this.maxFade = Math.round(0.010 * sampleRate);
+        this.step = Math.max(1, Math.round(sampleRate / 12000));
+        this.d = this.N + 16;
+        this.d2 = 0;
+        this.fadeLen = 0;
+        this.fadePos = 0;
+      }
+      score(a, b, step) {
+        const m = this.mono, mask = this.mask, n = this.N;
+        let num = 0, e = 1e-9;
+        for (let k = 0; k < n; k += step) {
+          const y = m[(b + k) & mask];
+          num += m[(a + k) & mask] * y;
+          e += y * y;
+        }
+        return num / Math.sqrt(e);
+      }
+      findJump(dir) {
+        const here = Math.round(this.wp - this.d) + this.size;
+        const step = this.step;
+        let best = this.minJump, bestScore = -Infinity;
+        for (let j = this.minJump; j <= this.maxJump; j += step) {
+          const s = this.score(here, here - dir * j, step);
+          if (s > bestScore) { bestScore = s; best = j; }
+        }
+        const lo = Math.max(this.minJump, best - step), hi = Math.min(this.maxJump, best + step);
+        bestScore = -Infinity;
+        for (let j = lo; j <= hi; j++) {
+          const s = this.score(here, here - dir * j, step);
+          if (s > bestScore) { bestScore = s; best = j; }
+        }
+        return dir * best;
+      }
+      read(ring, d) {
+        const pos = this.wp - d + this.size;
+        const i = Math.floor(pos), t = pos - i, mask = this.mask;
+        const a = ring[(i - 1) & mask], b = ring[i & mask], c = ring[(i + 1) & mask], e = ring[(i + 2) & mask];
+        const c1 = 0.5 * (c - a);
+        const c2 = a - 2.5 * b + 2 * c - 0.5 * e;
+        const c3 = 0.5 * (e - a) + 1.5 * (b - c);
+        return ((c3 * t + c2) * t + c1) * t + b;
+      }
+      process(inputs, outputs, parameters) {
+        const inL = inputs[0][0], inR = inputs[0][1] || inL;
+        const outL = outputs[0][0], outR = outputs[0][1] || null;
+        const rL = this.rings[0], rR = this.rings[1];
+        let f = parameters.pitchFactor[0];
+        if (Math.abs(f - 1) < 0.0005) f = 1;
+
+        for (let i = 0; i < outL.length; i++) {
+          // Ohne Eingang Stille schreiben, damit kein alter Rest liegen bleibt
+          const l = inL ? inL[i] : 0, r = inR ? inR[i] : 0;
+          rL[this.wp] = l; rR[this.wp] = r; this.mono[this.wp] = l + r;
+
+          if (this.fadeLen === 0 && f !== 1) {
+            if (f > 1) {
+              const x = Math.min(this.maxFade, Math.floor(0.9 * this.minJump / (f - 1)));
+              if (this.d <= Math.max(this.N, (f - 1) * x) + 8) {
+                this.d2 = this.d + this.findJump(1); this.fadeLen = x; this.fadePos = 0;
+              }
+            } else if (this.d >= this.N + this.maxJump + 8) {
+              this.d2 = this.d + this.findJump(-1); this.fadeLen = this.maxFade; this.fadePos = 0;
+            }
+          }
+
+          let l0 = this.read(rL, this.d), r0 = this.read(rR, this.d);
+          if (this.fadeLen > 0) {
+            const w = 0.5 - 0.5 * Math.cos(Math.PI * (this.fadePos + 1) / (this.fadeLen + 1));
+            l0 += w * (this.read(rL, this.d2) - l0);
+            r0 += w * (this.read(rR, this.d2) - r0);
+            this.d2 = Math.max(3, this.d2 + 1 - f);
+            if (++this.fadePos >= this.fadeLen) { this.d = this.d2 - 1 + f; this.fadeLen = 0; }
+          }
+          outL[i] = l0;
+          if (outR) outR[i] = r0;
+          this.d = Math.max(3, this.d + 1 - f);
+          this.wp = (this.wp + 1) & this.mask;
+        }
+        return true;
+      }
+    }
+    registerProcessor('audiocut-pitch', PitchProcessor);
+
+    // Echter Spitzen-Limiter: schaut 5 ms voraus, der Pegel kann die Grenze nie überschreiten.
+    class LimiterProcessor extends AudioWorkletProcessor {
+      static get parameterDescriptors() {
+        return [{ name: 'enabled', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
+      }
+      constructor() {
+        super();
+        const W = this.W = Math.round(0.005 * sampleRate);
+        this.ceiling = Math.pow(10, -0.5 / 20);
+        this.release = 1 - Math.exp(-1 / (0.08 * sampleRate));
+        this.delay = [new Float32Array(W), new Float32Array(W)];
+        this.qVal = new Float64Array(W + 1);
+        this.qIdx = new Float64Array(W + 1);
+        this.head = 0; this.count = 0;
+        this.envBuf = new Float64Array(W).fill(1);
+        this.sum = W; this.env = 1; this.p = 0; this.n = 0;
+      }
+      process(inputs, outputs, parameters) {
+        const inL = inputs[0][0], inR = inputs[0][1] || inL;
+        const outL = outputs[0][0], outR = outputs[0][1] || null;
+        const on = parameters.enabled[0] >= 0.5;
+        const W = this.W, cap = W + 1, dL = this.delay[0], dR = this.delay[1];
+        for (let i = 0; i < outL.length; i++) {
+          const l = inL ? inL[i] : 0, r = inR ? inR[i] : 0;
+          const peak = Math.max(Math.abs(l), Math.abs(r));
+          const target = on && peak > this.ceiling ? this.ceiling / peak : 1;
+
+          // Gleitendes Minimum über W Samples
+          while (this.count && this.qVal[(this.head + this.count - 1) % cap] >= target) this.count--;
+          const tail = (this.head + this.count) % cap;
+          this.qVal[tail] = target; this.qIdx[tail] = this.n; this.count++;
+          while (this.qIdx[this.head] <= this.n - W) { this.head = (this.head + 1) % cap; this.count--; }
+          const held = this.qVal[this.head];
+
+          this.env = held < this.env ? held : this.env + (held - this.env) * this.release;
+          this.sum += this.env - this.envBuf[this.p];
+          this.envBuf[this.p] = this.env;
+
+          dL[this.p] = l; dR[this.p] = r;
+          this.p++; this.n++;
+          if (this.p === W) {
+            this.p = 0;
+            let s = 0; for (let k = 0; k < W; k++) s += this.envBuf[k];
+            this.sum = s;
+          }
+          const g = this.sum / W;
+          outL[i] = dL[this.p] * g;
+          if (outR) outR[i] = dR[this.p] * g;
+        }
+        return true;
+      }
+    }
+    registerProcessor('audiocut-limiter', LimiterProcessor);
+  `;
+
+  async function loadWorklets(ctx) {
+    if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return false;
+    const url = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'application/javascript' }));
+    try {
+      await ctx.audioWorklet.addModule(url);
+      return true;
+    } catch (e) {
+      console.warn('AudioWorklet nicht verfügbar, vereinfachte Engine aktiv:', e);
+      return false;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // Feste Verzögerung der Worklets in Samples (wird beim Export abgeschnitten)
+  function workletLatency(sampleRate) {
+    return Math.round(0.011 * sampleRate) + 16 + Math.round(0.005 * sampleRate) - 1;
+  }
+
+  // =========================================================================
+  // 4. AUDIO-GRAPH (LIVE & EXPORT)
+  // =========================================================================
+  let audioCtx = null;
+  let audioInitPromise = null;
+  let nodes = null;
+  let sourceNode = null;
+
+  function createReverbImpulse(ctx, duration = REVERB_SEC, decay = 2.6) {
+    const length = Math.floor(ctx.sampleRate * duration);
+    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+      }
+    }
+    return impulse;
+  }
+
+  function buildGraph(ctx, useWorklets, { withReverb = true, withDelay = true } = {}) {
+    const n = {};
+    // Explizit stereo: Mono landet auf beiden Kanälen, 5.1 wird sauber heruntergemischt
+    const workletOptions = {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+      channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers'
+    };
+
+    n.input = ctx.createGain();
+    n.input.channelCount = 2;
+    n.input.channelCountMode = 'explicit';
+    n.output = ctx.createGain();
+
+    n.bypassGain = ctx.createGain();
+    n.bypassGain.gain.value = 0;
+    n.effectGain = ctx.createGain();
+    n.fadeGain = ctx.createGain();
+
+    n.pitch = useWorklets ? new AudioWorkletNode(ctx, 'audiocut-pitch', workletOptions) : ctx.createGain();
+
+    n.macroBass = ctx.createBiquadFilter();
+    n.macroBass.type = 'lowshelf';
+    n.macroBass.frequency.value = 140;
+    n.macroTreble = ctx.createBiquadFilter();
+    n.macroTreble.type = 'highshelf';
+    n.macroTreble.frequency.value = 4500;
+
+    n.eqFilters = EQ_FREQUENCIES.map((freq, idx) => {
+      const f = ctx.createBiquadFilter();
+      f.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
+      if (f.type === 'peaking') f.Q.value = 1.4;
+      f.frequency.value = Math.min(freq, ctx.sampleRate / 2 - 1);
+      return f;
+    });
+
+    n.panner = ctx.createStereoPanner();
+    n.boostGain = ctx.createGain();
+
+    if (useWorklets) {
+      n.limiter = new AudioWorkletNode(ctx, 'audiocut-limiter', workletOptions);
+    } else {
+      n.limiter = ctx.createDynamicsCompressor();
+      n.limiter.knee.value = 0;
+      n.limiter.attack.value = 0.002;
+      n.limiter.release.value = 0.08;
+    }
+
+    // Original-Pfad (A/B-Vergleich)
+    n.input.connect(n.bypassGain).connect(n.output);
+
+    // Effekt-Pfad
+    let last = n.input.connect(n.fadeGain).connect(n.pitch).connect(n.macroBass).connect(n.macroTreble);
+    n.eqFilters.forEach(f => { last = last.connect(f); });
+    last.connect(n.panner).connect(n.boostGain);
+
+    if (withReverb) {
+      n.convolver = ctx.createConvolver();
+      n.convolver.buffer = createReverbImpulse(ctx);
+      n.reverbGain = ctx.createGain();
+      n.reverbGain.gain.value = 0;
+      n.panner.connect(n.convolver).connect(n.reverbGain).connect(n.boostGain);
+    }
+    if (withDelay) {
+      n.delay = ctx.createDelay(2);
+      n.delay.delayTime.value = DELAY_TIME;
+      n.delayFeedback = ctx.createGain();
+      n.delayFeedback.gain.value = DELAY_FEEDBACK;
+      n.delayGain = ctx.createGain();
+      n.delayGain.gain.value = 0;
+      n.panner.connect(n.delay);
+      n.delay.connect(n.delayFeedback).connect(n.delay);
+      n.delay.connect(n.delayGain).connect(n.boostGain);
+    }
+
+    n.boostGain.connect(n.limiter).connect(n.effectGain).connect(n.output);
+    return n;
+  }
+
+  // smooth=true blendet klickfrei (live), smooth=false setzt sofort (Export)
+  function applyGraphParams(n, ctx, { bypassed, smooth }) {
+    const set = (param, value) => {
+      if (smooth) param.setTargetAtTime(value, ctx.currentTime, 0.015);
+      else param.value = value;
+    };
+    set(n.bypassGain.gain, bypassed ? 1 : 0);
+    set(n.effectGain.gain, bypassed ? 0 : 1);
+    set(n.boostGain.gain, state.volumePercent / 100);
+    set(n.macroBass.gain, state.macroBass);
+    set(n.macroTreble.gain, state.macroTreble);
+    n.eqFilters.forEach((f, idx) => set(f.gain, state.eqGains[idx]));
+    set(n.panner.pan, state.pan);
+    if (n.reverbGain) set(n.reverbGain.gain, state.reverbWet * 1.35);
+    if (n.delayGain) set(n.delayGain.gain, state.delayWet);
+
+    if (n.pitch.parameters) {
+      n.pitch.parameters.get('pitchFactor').value = bypassed ? 1 : getPitchFactor();
+    }
+    if (n.limiter.parameters) {
+      n.limiter.parameters.get('enabled').value = state.limiterEnabled ? 1 : 0;
+    } else {
+      n.limiter.ratio.value = state.limiterEnabled ? 20 : 1;
+      n.limiter.threshold.value = state.limiterEnabled ? -1.5 : 0;
+    }
+  }
+
+  function ensureAudio() {
+    if (!audioInitPromise) {
+      audioInitPromise = (async () => {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new Ctx({ latencyHint: 'interactive' });
+        const useWorklets = await loadWorklets(audioCtx);
+        nodes = buildGraph(audioCtx, useWorklets);
+        nodes.useWorklets = useWorklets;
+
+        nodes.analyser = audioCtx.createAnalyser();
+        nodes.analyser.fftSize = 4096;
+        nodes.analyser.smoothingTimeConstant = 0.8;
+        nodes.output.connect(nodes.analyser);
+        nodes.output.connect(audioCtx.destination);
+
+        // Pegel je Kanal messen: eine Mono-Summe würde zu wenig anzeigen
+        const splitter = audioCtx.createChannelSplitter(2);
+        nodes.output.connect(splitter);
+        nodes.meters = [0, 1].map(ch => {
+          const a = audioCtx.createAnalyser();
+          a.fftSize = 2048;
+          splitter.connect(a, ch);
+          return a;
+        });
+        initSpectrumBins();
+      })().catch(err => {
+        audioInitPromise = null;
+        throw err;
+      });
+    }
+    return audioInitPromise;
+  }
+
+  // resume() kann ohne Nutzeraktion (z. B. nach Drag & Drop) ewig warten → Zeitlimit
+  async function resumeAudio() {
+    if (audioCtx.state !== 'running') {
+      await Promise.race([
+        audioCtx.resume().catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, 600))
+      ]);
+    }
+    return audioCtx.state === 'running';
+  }
+
+  // =========================================================================
+  // 5. PARAMETER, RATE & FADES
+  // =========================================================================
+  function getTargetRate() {
+    return state.isBypassed ? 1 : state.speedRate;
+  }
+
+  // Im getrennten Modus gleicht der Pitch-Shifter die Tonhöhenänderung des Tempos aus
+  function getPitchFactor() {
+    if (state.pitchCoupled) return 1;
+    return clamp(Math.pow(2, state.pitchSemitones / 12) / state.speedRate, 0.25, 4);
+  }
+
+  // Lautstärkeverlauf der Fades. Die eingestellten Sekunden gelten für das Ergebnis,
+  // deshalb werden sie mit der Rate in Quelldatei-Sekunden umgerechnet.
+  function scheduleFades(param, when, position, rate, duration, active) {
+    param.cancelScheduledValues(when);
+    let fadeIn = active ? state.fadeInSec * rate : 0;
+    let fadeOut = active ? state.fadeOutSec * rate : 0;
+    const total = fadeIn + fadeOut;
+    if (total > duration) {
+      fadeIn *= duration / total;
+      fadeOut *= duration / total;
+    }
+    const gainAt = p => {
+      let g = 1;
+      if (fadeIn > 0) g = Math.min(g, p / fadeIn);
+      if (fadeOut > 0) g = Math.min(g, (duration - p) / fadeOut);
+      return clamp(g, 0, 1);
+    };
+    param.setValueAtTime(gainAt(position), when);
+    const points = [];
+    if (fadeIn > 0) points.push(fadeIn);
+    if (fadeOut > 0) points.push(duration - fadeOut, duration);
+    points.forEach(p => {
+      if (p > position) param.linearRampToValueAtTime(gainAt(p), when + (p - position) / rate);
+    });
+  }
+
+  function refreshLiveFades() {
+    if (!state.isPlaying || !nodes) return;
+    scheduleFades(nodes.fadeGain.gain, audioCtx.currentTime, getCurrentPlaybackPosition(),
+      state.activeRate, state.audioBuffer.duration, !state.isLooping);
+  }
+
+  // Position einfrieren, bevor sich Rate oder Loop ändern (sonst springt die Anzeige)
+  function rebasePosition() {
+    if (!state.isPlaying) return;
+    state.pauseOffset = getCurrentPlaybackPosition();
+    state.startTime = audioCtx.currentTime;
+  }
+
+  function applyAllParameters() {
+    if (!nodes) return;
+    applyGraphParams(nodes, audioCtx, { bypassed: state.isBypassed, smooth: true });
+    const rate = getTargetRate();
+    if (state.isPlaying && sourceNode && rate !== state.activeRate) {
+      rebasePosition();
+      state.activeRate = rate;
+      sourceNode.playbackRate.setValueAtTime(rate, audioCtx.currentTime);
+      if (state.hasVideo) setVideoRate(rate);
+      refreshLiveFades();
+    }
+  }
+
+  // =========================================================================
+  // 6. VIDEO
+  // =========================================================================
+  const video = el.videoPreviewElement;
+  let lastVideoSeek = 0;
+
+  function setVideoRate(rate) {
+    try { video.playbackRate = rate; } catch (e) { /* Rate vom Browser nicht unterstützt */ }
+  }
+
+  function setVideoTime(sec) {
+    const max = isFinite(video.duration) ? video.duration : sec;
+    video.currentTime = Math.min(sec, max);
+  }
+
+  function clearVideoState() {
+    state.hasVideo = false;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    if (state.videoObjectUrl) {
+      URL.revokeObjectURL(state.videoObjectUrl);
+      state.videoObjectUrl = null;
+    }
+    el.videoStageCard.classList.add('hidden');
+    el.floatingVideoDock.classList.add('hidden');
+  }
+
+  function updateFloatingVideoVisibility() {
+    const show = state.hasVideo && state.videoFloatEnabled &&
+      el.videoStageCard.getBoundingClientRect().bottom < 120;
+    const wasHidden = el.floatingVideoDock.classList.contains('hidden');
+    el.floatingVideoDock.classList.toggle('hidden', !show);
+    if (show && wasHidden) drawFloatingVideoFrame();
+  }
+
+  function loadVideoPreview(file) {
+    return new Promise(resolve => {
+      const url = URL.createObjectURL(file);
+      state.videoObjectUrl = url;
+      video.muted = true;
+
+      let timer = 0;
+      const finish = ok => {
+        clearTimeout(timer);
+        video.removeEventListener('loadedmetadata', onLoaded);
+        video.removeEventListener('error', onError);
+        if (ok) {
+          state.hasVideo = true;
+          el.videoStageCard.classList.remove('hidden');
+          el.videoResolutionBadge.textContent = `${video.videoWidth}×${video.videoHeight}`;
+          const canvas = el.floatingVideoMirrorCanvas;
+          canvas.width = Math.min(640, video.videoWidth);
+          canvas.height = Math.max(1, Math.round(canvas.width * (video.videoHeight / video.videoWidth)));
+          updateFloatingVideoVisibility();
+        } else {
+          clearVideoState();
+        }
+        resolve(ok);
+      };
+      const onLoaded = () => finish(video.videoWidth > 0 && video.videoHeight > 0);
+      const onError = () => finish(false);
+
+      video.addEventListener('loadedmetadata', onLoaded);
+      video.addEventListener('error', onError);
+      timer = setTimeout(() => finish(false), 10000);
+      video.src = url;
+    });
+  }
+
+  function drawFloatingVideoFrame() {
+    if (!state.hasVideo || el.floatingVideoDock.classList.contains('hidden') || video.readyState < 2) return;
+    const canvas = el.floatingVideoMirrorCanvas;
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  }
+
+  // Kleine Abweichungen über das Tempo ausgleichen, nur große per Sprung (sonst ruckelt das Bild)
+  function syncVideo(pos, now) {
+    const dur = video.duration;
+    if (!isFinite(dur) || video.seeking) return;
+    if (pos >= dur - 0.05) return;
+    const drift = video.currentTime - pos;
+    if (Math.abs(drift) > 0.3) {
+      if (now - lastVideoSeek > 500) {
+        lastVideoSeek = now;
+        video.currentTime = pos;
+        if (video.paused) video.play().catch(() => {});
+      }
+    } else {
+      const wanted = Math.abs(drift) > 0.04
+        ? state.activeRate * (drift > 0 ? 0.95 : 1.05)
+        : state.activeRate;
+      if (Math.abs(video.playbackRate - wanted) > 0.001) setVideoRate(wanted);
+      if (video.paused && now - lastVideoSeek > 500) {
+        lastVideoSeek = now;
+        video.play().catch(() => {});
+      }
+    }
+  }
+
+  // =========================================================================
+  // 7. LADEN & WIEDERGABE
+  // =========================================================================
+  let loadToken = 0;
+  let playToken = 0;
+
+  function setLoadedBuffer(buffer, fileName, title, kind) {
+    state.audioBuffer = buffer;
+    state.fileName = fileName;
+    state.pauseOffset = 0;
+    el.fileNameDisplay.textContent = title;
+    const ch = buffer.numberOfChannels;
+    el.fileMetaDisplay.textContent =
+      `${kind} • ${ch === 1 ? 'Mono' : ch === 2 ? 'Stereo' : `${ch} Kanäle`} • ${buffer.sampleRate} Hz • Dauer: ${formatTime(buffer.duration)}`;
+    el.totalTimeDisplay.textContent = formatTime(buffer.duration);
+    el.waveformContainer.setAttribute('aria-valuemax', buffer.duration.toFixed(1));
+    enablePlayerControls(true);
+    buildWaveformCache();
+    showPosition(0);
+  }
+
+  function createDemoBuffer(ctx) {
+    const sampleRate = ctx.sampleRate;
+    const duration = 8;
+    const length = Math.floor(sampleRate * duration);
+    const buffer = ctx.createBuffer(2, length, sampleRate);
+    const chords = [[220, 261.63, 329.63], [220.6, 262.2, 330.4]];
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buffer.getChannelData(ch);
+      const chord = chords[ch];
+      for (let i = 0; i < length; i++) {
+        const t = i / sampleRate;
+        const beatPos = t % 0.5;
+        const kick = Math.sin(2 * Math.PI * (45 + 115 * Math.exp(-beatPos * 28)) * beatPos) * Math.exp(-beatPos * 9);
+        const isSnareBeat = Math.floor(t / 0.5) % 2 === 1;
+        const snare = isSnareBeat ? (Math.random() * 2 - 1) * Math.exp(-beatPos * 18) * 0.42 : 0;
+        const hat = (Math.random() * 2 - 1) * Math.exp(-(t % 0.125) * 45) * 0.14;
+        let pad = 0;
+        for (let c = 0; c < chord.length; c++) pad += Math.sin(2 * Math.PI * chord[c] * t) * 0.09;
+        data[i] = clamp((kick * 0.65 + snare + hat + pad) * 0.72, -0.95, 0.95);
+      }
+    }
+    return buffer;
+  }
+
+  async function loadDemoTrack() {
+    const token = ++loadToken;
+    try {
+      await ensureAudio();
+      if (token !== loadToken) return;
+      stopPlayback();
+      clearVideoState();
+      setLoadedBuffer(createDemoBuffer(audioCtx), 'Studio_Demo_Beat', 'Studio_Demo_Beat (synthetischer Test-Track)', 'Audio');
+      await startPlayback();
+      showToast('Demo-Track gestartet!', '🎹');
+    } catch (err) {
+      console.error(err);
+      showToast('Audio konnte nicht gestartet werden.', '⚠️');
+    }
+  }
+
+  async function handleMediaFile(file) {
+    if (!file) return;
+    const token = ++loadToken;
+    const previous = [el.fileNameDisplay.textContent, el.fileMetaDisplay.textContent];
+    if (!handleMediaFile.stable) handleMediaFile.stable = previous;
+    pausePlayback();
+
+    el.fileNameDisplay.textContent = `Lade "${file.name}"…`;
+    el.fileMetaDisplay.textContent = 'Audiospur wird im Browser dekodiert…';
+    const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(file.name);
+
+    try {
+      await ensureAudio();
+      const buffer = await audioCtx.decodeAudioData(await file.arrayBuffer());
+      if (token !== loadToken) return;
+
+      // Erst nach erfolgreichem Dekodieren das bisherige Projekt ersetzen
+      stopPlayback();
+      clearVideoState();
+      if (isVideo) {
+        await loadVideoPreview(file);
+        if (token !== loadToken) return;
+      }
+      handleMediaFile.stable = null;
+      setLoadedBuffer(buffer, file.name.replace(/\.[^/.]+$/, '') || 'AudioCut_Studio', file.name,
+        state.hasVideo ? 'Video + Audio' : 'Audio');
+      const started = await startPlayback();
+      showToast(!started ? 'Geladen – zum Starten auf „Abspielen“ klicken.'
+        : state.hasVideo ? 'Video & Audio geladen!' : 'Audiodatei geladen!', state.hasVideo ? '🎬' : '🎵');
+    } catch (err) {
+      if (token !== loadToken) return;
+      console.error(err);
+      [el.fileNameDisplay.textContent, el.fileMetaDisplay.textContent] = handleMediaFile.stable || previous;
+      handleMediaFile.stable = null;
+      showToast(isVideo
+        ? 'Video nicht lesbar: keine Tonspur oder nicht unterstütztes Format.'
+        : 'Datei konnte nicht dekodiert werden. Bitte MP3, WAV, M4A, OGG oder FLAC verwenden.', '⚠️');
+    }
+  }
+
+  function enablePlayerControls(enabled) {
+    [el.btnPlayPause, el.btnStop, el.btnSkipBack, el.btnSkipForward].forEach(b => { b.disabled = !enabled; });
+    el.btnExportWav.disabled = !enabled || state.isExporting;
+  }
+
+  function getCurrentPlaybackPosition() {
+    if (!state.audioBuffer) return 0;
+    if (!state.isPlaying) return state.pauseOffset;
+    const duration = state.audioBuffer.duration;
+    const pos = state.pauseOffset + (audioCtx.currentTime - state.startTime) * state.activeRate;
+    return state.isLooping ? pos % duration : Math.min(pos, duration);
+  }
+
+  function releaseSource() {
+    if (!sourceNode) return;
+    sourceNode.onended = null;
+    try { sourceNode.stop(); } catch (e) { /* bereits beendet */ }
+    sourceNode.disconnect();
+    sourceNode = null;
+  }
+
+  async function startPlayback() {
+    if (!state.audioBuffer) return false;
+    const token = ++playToken;
+    await ensureAudio();
+    const running = await resumeAudio();
+    // Inzwischen pausiert, gestoppt oder erneut gestartet?
+    if (token !== playToken || !running) return false;
+
+    releaseSource();
+    const duration = state.audioBuffer.duration;
+    if (state.pauseOffset >= duration - 0.02) state.pauseOffset = 0;
+
+    const now = audioCtx.currentTime;
+    const rate = getTargetRate();
+    const source = audioCtx.createBufferSource();
+    source.buffer = state.audioBuffer;
+    source.loop = state.isLooping;
+    source.playbackRate.value = rate;
+    source.connect(nodes.input);
+    source.onended = () => {
+      if (sourceNode === source) stopPlayback();
+    };
+
+    sourceNode = source;
+    state.activeRate = rate;
+    state.startTime = now;
+    state.isPlaying = true;
+    applyAllParameters();
+    refreshLiveFades();
+    source.start(0, state.pauseOffset);
+
+    if (state.hasVideo) {
+      setVideoRate(rate);
+      setVideoTime(state.pauseOffset);
+      video.play().catch(() => {});
+    }
+    updatePlayButtonUI();
+    return true;
+  }
+
+  function pausePlayback() {
+    playToken++;
+    if (!state.isPlaying) return;
+    state.pauseOffset = getCurrentPlaybackPosition();
+    state.isPlaying = false;
+    releaseSource();
+    if (state.hasVideo) {
+      video.pause();
+      setVideoTime(state.pauseOffset);
+    }
+    updatePlayButtonUI();
+    showPosition(state.pauseOffset);
+  }
+
+  function stopPlayback() {
+    playToken++;
+    state.isPlaying = false;
+    state.pauseOffset = 0;
+    releaseSource();
+    if (state.hasVideo) {
+      video.pause();
+      setVideoTime(0);
+    }
+    updatePlayButtonUI();
+    if (state.audioBuffer) showPosition(0);
+  }
+
+  function togglePlayback() {
+    if (!state.audioBuffer) return;
+    if (state.isPlaying) pausePlayback();
+    else startPlayback();
+  }
+
+  function seekTo(seconds) {
+    if (!state.audioBuffer) return;
+    const target = clamp(seconds, 0, state.audioBuffer.duration);
+    const wasPlaying = state.isPlaying;
+    if (wasPlaying) pausePlayback();
+    state.pauseOffset = target;
+    if (state.hasVideo) setVideoTime(target);
+    showPosition(target);
+    if (wasPlaying) startPlayback();
+  }
+
+  function updatePlayButtonUI() {
+    el.playIcon.textContent = state.isPlaying ? '⏸' : '▶';
+    el.playLabel.textContent = state.isPlaying ? 'Pause' : 'Abspielen';
+  }
+
+  // =========================================================================
+  // 8. VISUALISIERUNG
+  // =========================================================================
+  const SPEC_POINTS = 72;
+  const SPEC_MIN_HZ = 32;
+  const SPEC_MAX_HZ = 16000;
+  const render = {
+    waveWidth: 1, waveHeight: 1, specWidth: 1, specHeight: 1, dpr: 1,
+    dim: document.createElement('canvas'),
+    bright: document.createElement('canvas'),
+    freqData: null,
+    meterData: new Float32Array(2048),
+    binLo: new Float32Array(SPEC_POINTS),
+    binHi: new Float32Array(SPEC_POINTS),
+    px: new Float32Array(SPEC_POINTS),
+    py: new Float32Array(SPEC_POINTS),
+    areaGrad: null,
+    lastPlayheadX: -1,
+    lastTimeText: '', lastPeakText: '', lastPeakScale: -1,
+    idleDrawn: false,
+    fpsFrames: 0, fpsSince: performance.now()
+  };
+  const waveCtx = el.waveformCanvas.getContext('2d');
+  const specCtx = el.spectrumCanvas.getContext('2d');
+
+  // Logarithmische Frequenzachse, so wie sie beschriftet ist und das Ohr hört
+  function initSpectrumBins() {
+    const bins = nodes.analyser.frequencyBinCount;
+    const hzPerBin = audioCtx.sampleRate / 2 / bins;
+    const ratio = SPEC_MAX_HZ / SPEC_MIN_HZ;
+    render.freqData = new Uint8Array(bins);
+    for (let i = 0; i < SPEC_POINTS; i++) {
+      const lo = SPEC_MIN_HZ * Math.pow(ratio, (i - 0.5) / (SPEC_POINTS - 1));
+      const hi = SPEC_MIN_HZ * Math.pow(ratio, (i + 0.5) / (SPEC_POINTS - 1));
+      render.binLo[i] = Math.min(bins - 2, lo / hzPerBin);
+      render.binHi[i] = Math.min(bins - 2, hi / hzPerBin);
+    }
+  }
+
+  function spectrumValue(i) {
+    const data = render.freqData, lo = render.binLo[i], hi = render.binHi[i];
+    if (hi - lo < 1.5) {
+      const mid = (lo + hi) / 2, k = mid | 0;
+      return data[k] + (data[k + 1] - data[k]) * (mid - k);
+    }
+    let max = 0;
+    for (let k = Math.ceil(lo); k <= hi; k++) if (data[k] > max) max = data[k];
+    return max;
+  }
+
+  function resizeCanvases() {
+    const dpr = render.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const fit = (canvas, ctx) => {
+      const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return [w, h];
+    };
+    [render.waveWidth, render.waveHeight] = fit(el.waveformCanvas, waveCtx);
+    [render.specWidth, render.specHeight] = fit(el.spectrumCanvas, specCtx);
+
+    for (let i = 0; i < SPEC_POINTS; i++) render.px[i] = (i / (SPEC_POINTS - 1)) * render.specWidth;
+    const g = render.areaGrad = specCtx.createLinearGradient(0, 0, 0, render.specHeight);
+    g.addColorStop(0, 'rgba(215, 235, 255, 0.58)');
+    g.addColorStop(0.65, 'rgba(255, 255, 255, 0.22)');
+    g.addColorStop(1, 'rgba(255, 255, 255, 0.02)');
+    render.idleDrawn = false;
+
+    if (state.audioBuffer) {
+      buildWaveformCache();
+      updateWaveformProgress(getCurrentPlaybackPosition() / state.audioBuffer.duration);
+    } else {
+      drawEmptyWaveform();
+    }
+  }
+
+  function drawEmptyWaveform() {
+    const w = render.waveWidth, h = render.waveHeight;
+    waveCtx.clearRect(0, 0, w, h);
+    waveCtx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    waveCtx.lineWidth = 1.5;
+    waveCtx.beginPath();
+    waveCtx.moveTo(0, h / 2);
+    waveCtx.lineTo(w, h / 2);
+    waveCtx.stroke();
+  }
+
+  // Wellenform einmal in zwei Ebenen (gedimmt / hell) vorzeichnen
+  function buildWaveformCache() {
+    const width = render.waveWidth, height = render.waveHeight, dpr = render.dpr;
+    const layers = [[render.dim, 'rgba(255, 255, 255, 0.32)'], [render.bright, 'rgba(255, 255, 255, 0.96)']]
+      .map(([canvas, color]) => {
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = color;
+        return ctx;
+      });
+
+    const buffer = state.audioBuffer;
+    const channels = [buffer.getChannelData(0)];
+    if (buffer.numberOfChannels > 1) channels.push(buffer.getChannelData(1));
+    const barStep = 3;
+    const totalBars = Math.max(1, Math.ceil(width / barStep));
+    const perBar = buffer.length / totalBars;
+    const stride = Math.max(1, Math.floor(perBar / 1500));
+
+    for (let i = 0; i < totalBars; i++) {
+      let peak = 0;
+      const end = Math.min(buffer.length, Math.ceil((i + 1) * perBar));
+      for (const data of channels) {
+        for (let j = Math.floor(i * perBar); j < end; j += stride) {
+          const v = Math.abs(data[j]);
+          if (v > peak) peak = v;
+        }
+      }
+      const barHeight = Math.max(3, Math.min(1, peak) * height * 0.88);
+      const y = (height - barHeight) / 2;
+      layers.forEach(ctx => {
+        if (ctx.roundRect) {
+          ctx.beginPath();
+          ctx.roundRect(i * barStep, y, 2, barHeight, 1);
+          ctx.fill();
+        } else {
+          ctx.fillRect(i * barStep, y, 2, barHeight);
+        }
+      });
+    }
+    render.lastPlayheadX = -1;
+  }
+
+  function updateWaveformProgress(progress) {
+    const width = render.waveWidth, height = render.waveHeight;
+    const x = clamp(progress, 0, 1) * width;
+    el.waveformPlayhead.style.transform = `translate3d(${Math.min(x, width - 2.5).toFixed(2)}px, 0, 0)`;
+    if (render.lastPlayheadX >= 0 && Math.abs(x - render.lastPlayheadX) < 0.25) return;
+    render.lastPlayheadX = x;
+
+    waveCtx.clearRect(0, 0, width, height);
+    waveCtx.drawImage(render.dim, 0, 0, width, height);
+    if (x > 0.5) {
+      waveCtx.save();
+      waveCtx.beginPath();
+      waveCtx.rect(0, 0, x, height);
+      waveCtx.clip();
+      waveCtx.drawImage(render.bright, 0, 0, width, height);
+      waveCtx.restore();
+    }
+  }
+
+  function showPosition(pos) {
+    const text = formatTime(pos);
+    if (text !== render.lastTimeText) {
+      el.currentTimeDisplay.textContent = text;
+      el.waveformContainer.setAttribute('aria-valuenow', pos.toFixed(1));
+      el.waveformContainer.setAttribute('aria-valuetext', text);
+      render.lastTimeText = text;
+    }
+    updateWaveformProgress(pos / state.audioBuffer.duration);
+  }
+
+  function showPeak(db) {
+    const scale = clamp((db + 48) / 48, 0, 1);
+    if (Math.abs(scale - render.lastPeakScale) > 0.002) {
+      el.levelMeterBar.style.transform = `scaleX(${scale.toFixed(3)}) translateZ(0)`;
+      render.lastPeakScale = scale;
+    }
+    const text = db <= -59 ? '-∞ dB' : `${signed(db)} dB`;
+    if (text !== render.lastPeakText) {
+      el.peakDbDisplay.textContent = text;
+      el.levelMeterBar.classList.toggle('is-clipping', db > 0);
+      render.lastPeakText = text;
+    }
+  }
+
+  function drawIdleSpectrum() {
+    const w = render.specWidth, h = render.specHeight, ctx = specCtx;
+    const curve = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.78);
+      ctx.bezierCurveTo(w * 0.3, h * 0.72, w * 0.65, h * 0.82, w, h * 0.74);
+    };
+    ctx.clearRect(0, 0, w, h);
+    curve();
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
+    curve();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    showPeak(-60);
+    render.idleDrawn = true;
+  }
+
+  function drawSpectrum() {
+    const w = render.specWidth, h = render.specHeight, ctx = specCtx;
+    const px = render.px, py = render.py;
+    nodes.analyser.getByteFrequencyData(render.freqData);
+    for (let i = 0; i < SPEC_POINTS; i++) py[i] = h - 8 - (spectrumValue(i) / 255) * (h - 20);
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.beginPath();
+    ctx.moveTo(px[0], py[0]);
+    for (let i = 0; i < SPEC_POINTS - 1; i++) {
+      ctx.quadraticCurveTo(px[i], py[i], (px[i] + px[i + 1]) / 2, (py[i] + py[i + 1]) / 2);
+    }
+    ctx.lineTo(px[SPEC_POINTS - 1], py[SPEC_POINTS - 1]);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fillStyle = render.areaGrad;
+    ctx.fill();
+    render.idleDrawn = false;
+  }
+
+  function measurePeakDb() {
+    let peak = 0;
+    for (const meter of nodes.meters) {
+      meter.getFloatTimeDomainData(render.meterData);
+      for (let i = 0; i < render.meterData.length; i++) {
+        const v = Math.abs(render.meterData[i]);
+        if (v > peak) peak = v;
+      }
+    }
+    return peak > 0.001 ? 20 * Math.log10(peak) : -60;
+  }
+
+  function renderLoop(now) {
+    requestAnimationFrame(renderLoop);
+
+    render.fpsFrames++;
+    const elapsed = now - render.fpsSince;
+    if (elapsed >= 500) {
+      el.fpsBadge.textContent = `${Math.round((render.fpsFrames * 1000) / elapsed)} FPS`;
+      render.fpsFrames = 0;
+      render.fpsSince = now;
+    }
+
+    if (!state.isPlaying || !nodes) {
+      if (!render.idleDrawn) drawIdleSpectrum();
+      return;
+    }
+    const pos = getCurrentPlaybackPosition();
+    showPosition(pos);
+    if (state.hasVideo) {
+      syncVideo(pos, now);
+      drawFloatingVideoFrame();
+    }
+    showPeak(measurePeakDb());
+    drawSpectrum();
+  }
+
+  // =========================================================================
+  // 9. REGLER-UI
+  // =========================================================================
+  function buildEqBandsUI() {
+    EQ_FREQUENCIES.forEach((freq, idx) => {
+      const band = document.createElement('div');
+      band.className = 'flex flex-col items-center justify-between py-2 px-1 rounded-2xl bg-slate-950/25 border border-white/25';
+
+      const value = document.createElement('span');
+      value.id = `eqVal_${idx}`;
+      value.className = 'text-[11px] font-mono font-semibold text-white mb-1';
+      value.textContent = '0.0';
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'eq-slider-wrapper';
+
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.id = `eqSlider_${idx}`;
+      slider.min = '-15';
+      slider.max = '15';
+      slider.step = '0.5';
+      slider.value = '0';
+      slider.className = 'vertical-eq';
+      slider.title = 'Doppelklick = 0 dB';
+      slider.setAttribute('aria-label', `Equalizer ${EQ_LABELS[idx]}`);
+      const setBand = v => {
+        state.eqGains[idx] = v;
+        slider.value = v;
+        value.textContent = signed(v);
+        el.eqPresetSelect.value = 'custom';
+        applyAllParameters();
+      };
+      slider.addEventListener('input', () => setBand(parseFloat(slider.value)));
+      slider.addEventListener('dblclick', () => setBand(0));
+
+      const label = document.createElement('span');
+      label.className = 'text-[10px] font-mono font-semibold text-white/85 mt-1';
+      label.textContent = EQ_LABELS[idx];
+
+      wrapper.appendChild(slider);
+      band.append(value, wrapper, label);
+      el.eqBandsContainer.appendChild(band);
+    });
+  }
+
+  function setEqValues(values) {
+    values.forEach((val, idx) => {
+      state.eqGains[idx] = val;
+      document.getElementById(`eqSlider_${idx}`).value = val;
+      document.getElementById(`eqVal_${idx}`).textContent = signed(val);
+    });
+    applyAllParameters();
+  }
+
+  function setVolume(percent) {
+    const v = state.volumePercent = clamp(Math.round(percent), 0, 500);
+    el.volumeSlider.value = v;
+    el.volumePercentDisplay.textContent = `${v}%`;
+    const db = 20 * Math.log10(v / 100);
+    el.volumeDbDisplay.textContent = v > 0 ? `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB` : '-∞ dB';
+
+    const [text, color] =
+      v === 0 ? ['Stummgeschaltet', 'text-white/75'] :
+      v <= 100 ? ['Normaler Pegel', 'text-white/90'] :
+      v <= 250 ? ['Erhöhter Boost aktiv', 'text-emerald-300'] :
+      ['Extremer Boost!', 'text-amber-300'];
+    el.boostWarningBadge.textContent = text;
+    el.boostWarningBadge.className = `text-[11px] font-semibold ${color} mt-2`;
+
+    document.querySelectorAll('.vol-preset').forEach(btn => {
+      btn.classList.toggle('glass-pill-active', Number(btn.dataset.vol) === v);
+    });
+    applyAllParameters();
+  }
+
+  const MODE_ON = 'px-4 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+  const MODE_OFF = 'px-4 py-1.5 rounded-full text-xs font-medium text-white/90 hover:text-white transition';
+
+  function updatePitchUI() {
+    const coupled = state.pitchCoupled;
+    [[el.modeCoupledBtn, coupled], [el.modeIndependentBtn, !coupled]].forEach(([btn, on]) => {
+      btn.className = on ? MODE_ON : MODE_OFF;
+      btn.style.textShadow = on ? 'none' : '';
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    el.pitchModeDesc.textContent = coupled
+      ? 'Gekoppelt: Tonhöhe & Tempo bewegen sich zusammen (Tape-Effekt)'
+      : 'Getrennt: Tonhöhe und Tempo unabhängig voneinander';
+
+    el.pitchSlider.value = state.pitchSemitones;
+    el.speedSlider.value = state.speedRate;
+    const pct = Math.round((Math.pow(2, state.pitchSemitones / 12) - 1) * 100);
+    const semis = Math.abs(state.pitchSemitones) < 0.05 ? 0 : state.pitchSemitones;
+    el.pitchSemitoneDisplay.textContent = `${signed(semis)} Halbtöne (${pct > 0 ? '+' : ''}${pct}%)`;
+    el.speedValueDisplay.textContent = `${state.speedRate.toFixed(2)}x (${Math.round(state.speedRate * 100)}%)`;
+
+    document.querySelectorAll('.pitch-preset').forEach(btn => {
+      const p = presetValues(btn);
+      btn.classList.toggle('glass-pill-active',
+        Math.abs(p.pitch - state.pitchSemitones) < 0.05 && Math.abs(p.speed - state.speedRate) < 0.005 &&
+        p.reverb === Math.round(state.reverbWet * 100) && (p.coupled === coupled || p.pitch === 0));
+    });
+    applyAllParameters();
+  }
+
+  function presetValues(btn) {
+    const coupled = btn.dataset.coupled === 'true';
+    const pitch = parseFloat(btn.dataset.pitch);
+    return {
+      coupled, pitch,
+      speed: coupled ? Math.pow(2, pitch / 12) : parseFloat(btn.dataset.speed),
+      reverb: parseFloat(btn.dataset.reverb)
+    };
+  }
+
+  function setPitch(semitones) {
+    state.pitchSemitones = clamp(semitones, -12, 12);
+    if (state.pitchCoupled) state.speedRate = Math.pow(2, state.pitchSemitones / 12);
+    updatePitchUI();
+  }
+
+  function setSpeed(rate) {
+    state.speedRate = clamp(rate, 0.5, 2);
+    if (state.pitchCoupled) state.pitchSemitones = 12 * Math.log2(state.speedRate);
+    updatePitchUI();
+  }
+
+  async function setPitchMode(coupled) {
+    if (!coupled) {
+      try { await ensureAudio(); } catch (e) { /* Meldung folgt */ }
+      if (!nodes || !nodes.useWorklets) {
+        showToast('Dieser Browser unterstützt nur den gekoppelten Modus.', '⚠️');
+        return false;
+      }
+    }
+    state.pitchCoupled = coupled;
+    // Beim Koppeln müssen beide Werte wieder zusammenpassen
+    if (coupled) {
+      if (state.pitchSemitones !== 0) state.speedRate = Math.pow(2, state.pitchSemitones / 12);
+      else state.pitchSemitones = 12 * Math.log2(state.speedRate);
+    }
+    updatePitchUI();
+    return true;
+  }
+
+  function setReverb(percent) {
+    state.reverbWet = percent / 100;
+    el.reverbSlider.value = percent;
+    el.reverbValueDisplay.textContent = `${percent}%`;
+    updatePitchUI();
+  }
+
+  function setDelay(percent) {
+    state.delayWet = percent / 100;
+    el.delaySlider.value = percent;
+    el.delayValueDisplay.textContent = `${percent}%`;
+    applyAllParameters();
+  }
+
+  function setPan(value) {
+    state.pan = Math.abs(value) < 0.03 ? 0 : value;
+    el.panSlider.value = state.pan;
+    const pct = Math.round(Math.abs(state.pan) * 100);
+    el.panValueDisplay.textContent = state.pan === 0 ? 'Mitte (0)' : `${state.pan < 0 ? 'Links' : 'Rechts'} ${pct}%`;
+    applyAllParameters();
+  }
+
+  function setMacro(key, value) {
+    state[key] = value;
+    el[`${key}Slider`].value = value;
+    el[`${key}Display`].textContent = `${signed(value)} dB`;
+    applyAllParameters();
+  }
+
+  function readFade(input, key) {
+    state[key] = clamp(parseFloat(input.value) || 0, 0, MAX_FADE_SEC);
+    refreshLiveFades();
+  }
+
+  function setBypass(on) {
+    state.isBypassed = on;
+    el.btnBypass.classList.toggle('glass-pill-active', !on);
+    el.btnBypass.setAttribute('aria-pressed', String(!on));
+    el.bypassDot.className = on ? 'w-2 h-2 rounded-full bg-white/70' : 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+    el.bypassText.textContent = on ? 'Original (Effekte AUS)' : 'Bearbeitet (Effekte AN)';
+    applyAllParameters();
+  }
+
+  function setVideoFloat(on) {
+    state.videoFloatEnabled = on;
+    el.btnToggleVideoFloat.classList.toggle('glass-pill-active', on);
+    el.btnToggleVideoFloat.textContent = `📌 Beim Scrollen mitführen: ${on ? 'AN' : 'AUS'}`;
+    updateFloatingVideoVisibility();
+  }
+
+  const resets = {
+    volume() {
+      setVolume(100);
+      el.limiterToggle.checked = state.limiterEnabled = true;
+      applyAllParameters();
+    },
+    pitch() {
+      // Hall gehört zum "Slowed+Reverb"-Preset und wird nur dann mit zurückgesetzt
+      const slowed = document.querySelector('.pitch-preset[data-reverb="38"]');
+      if (slowed.classList.contains('glass-pill-active')) setReverb(0);
+      state.pitchCoupled = true;
+      setPitch(0);
+    },
+    eq() {
+      setMacro('macroBass', 0);
+      setMacro('macroTreble', 0);
+      el.eqPresetSelect.value = 'flat';
+      setEqValues(EQ_PRESETS.flat);
+    },
+    fx() {
+      setPan(0);
+      setReverb(0);
+      setDelay(0);
+      el.fadeInInput.value = el.fadeOutInput.value = 0;
+      state.fadeInSec = state.fadeOutSec = 0;
+      refreshLiveFades();
+    }
+  };
+
+  // =========================================================================
+  // 10. WAV-EXPORT
+  // =========================================================================
+  async function renderEditedBuffer(onProgress = () => {}) {
+    const src = state.audioBuffer;
+    const sampleRate = src.sampleRate;
+    const rate = state.speedRate;
+    const bodyLength = Math.ceil(src.length / rate);
+
+    // Nachklang von Hall & Echo nicht abschneiden
+    let tail = 0;
+    if (state.delayWet > 0) tail += DELAY_TIME * 6;
+    if (state.reverbWet > 0) tail = Math.max(tail, REVERB_SEC);
+    const resultLength = bodyLength + Math.ceil(tail * sampleRate);
+    const maxLatency = workletLatency(sampleRate);
+
+    const ctx = new OfflineAudioContext(2, resultLength + maxLatency, sampleRate);
+    const useWorklets = await loadWorklets(ctx);
+    if (!useWorklets && !state.pitchCoupled) throw new Error('AudioWorklet für den Export nicht verfügbar');
+    const graph = buildGraph(ctx, useWorklets, {
+      withReverb: state.reverbWet > 0, withDelay: state.delayWet > 0
+    });
+    applyGraphParams(graph, ctx, { bypassed: false, smooth: false });
+    graph.output.connect(ctx.destination);
+
+    const source = ctx.createBufferSource();
+    source.buffer = src;
+    source.playbackRate.value = rate;
+    source.connect(graph.input);
+    scheduleFades(graph.fadeGain.gain, 0, 0, rate, src.duration, true);
+    source.start(0);
+
+    const total = (resultLength + maxLatency) / sampleRate;
+    const timer = setInterval(() => onProgress(clamp(ctx.currentTime / total, 0, 1)), 150);
+    try {
+      const rendered = await ctx.startRendering();
+      return { buffer: rendered, start: useWorklets ? maxLatency : 0, length: resultLength };
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
+  function encodeWav(buffer, start, length) {
+    const numChannels = buffer.numberOfChannels;
+    const blockAlign = numChannels * 2;
+    const dataSize = length * blockAlign;
+    const bytes = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(bytes);
+    const text = (offset, str) => { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); };
+
+    text(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    text(8, 'WAVE');
+    text(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, buffer.sampleRate, true);
+    view.setUint32(28, buffer.sampleRate * blockAlign, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, 16, true);
+    text(36, 'data');
+    view.setUint32(40, dataSize, true);
+
+    const out = new Int16Array(bytes, 44);
+    let peak = 0;
+    for (let ch = 0; ch < numChannels; ch++) {
+      const data = buffer.getChannelData(ch);
+      for (let i = 0, o = ch; i < length; i++, o += numChannels) {
+        const v = data[start + i];
+        const a = Math.abs(v);
+        if (a > peak) peak = a;
+        out[o] = Math.round(clamp(v, -1, 1) * 32767);
+      }
+    }
+    return { blob: new Blob([bytes], { type: 'audio/wav' }), peak };
+  }
+
+  async function exportWav() {
+    if (!state.audioBuffer || state.isExporting) return;
+    state.isExporting = true;
+    el.btnExportWav.disabled = true;
+    el.exportBtnLabel.textContent = 'Rendere… 0%';
+    const name = `${state.fileName}_AudioCut.wav`;
+
+    try {
+      const { buffer, start, length } = await renderEditedBuffer(p => {
+        el.exportBtnLabel.textContent = `Rendere… ${Math.round(p * 100)}%`;
+      });
+      const { blob, peak } = encodeWav(buffer, start, length);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      if (peak > 1) showToast('WAV gespeichert, aber übersteuert. Tipp: Limiter einschalten.', '⚠️');
+      else showToast('WAV-Datei gerendert & heruntergeladen!', '💾');
+    } catch (err) {
+      console.error(err);
+      showToast('Fehler beim WAV-Export. Ist die Datei eventuell zu lang?', '⚠️');
+    } finally {
+      state.isExporting = false;
+      el.btnExportWav.disabled = false;
+      el.exportBtnLabel.textContent = 'Als WAV exportieren';
+    }
+  }
+
+  // =========================================================================
+  // 11. EVENTS
+  // =========================================================================
+  buildEqBandsUI();
+  resizeCanvases();
+  updatePitchUI();
+  requestAnimationFrame(renderLoop);
+
+  if (typeof ResizeObserver !== 'undefined') {
+    let pending = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(resizeCanvases);
+    });
+    ro.observe(el.waveformContainer);
+    ro.observe(el.spectrumCanvas);
+  } else {
+    window.addEventListener('resize', resizeCanvases);
+  }
+
+  // Datei laden
+  el.btnDemoTrack.addEventListener('click', loadDemoTrack);
+  el.dropZone.addEventListener('click', () => el.audioFileInput.click());
+  el.dropZone.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      el.audioFileInput.click();
+    }
+  });
+  el.audioFileInput.addEventListener('click', e => e.stopPropagation());
+  el.audioFileInput.addEventListener('change', () => {
+    const file = el.audioFileInput.files[0];
+    el.audioFileInput.value = '';
+    handleMediaFile(file);
+  });
+
+  // Drag & Drop im ganzen Fenster (sonst öffnet der Browser die Datei und verlässt die App)
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+  window.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    el.dropZone.classList.add('is-dragover');
+  });
+  window.addEventListener('dragleave', e => {
+    if (!e.relatedTarget) el.dropZone.classList.remove('is-dragover');
+  });
+  window.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    el.dropZone.classList.remove('is-dragover');
+    handleMediaFile(e.dataTransfer.files[0]);
+  });
+
+  // Video
+  window.addEventListener('scroll', updateFloatingVideoVisibility, { passive: true });
+  video.addEventListener('seeked', drawFloatingVideoFrame);
+  video.addEventListener('loadeddata', drawFloatingVideoFrame);
+  el.btnToggleVideoFloat.addEventListener('click', () => setVideoFloat(!state.videoFloatEnabled));
+  el.btnDockClose.addEventListener('click', () => setVideoFloat(false));
+  [el.floatingVideoMirrorCanvas, el.btnDockPlayPause, video].forEach(n => n.addEventListener('click', togglePlayback));
+  el.btnToggleVideoSize.addEventListener('click', () => {
+    state.isVideoExpanded = !state.isVideoExpanded;
+    el.videoViewport.classList.toggle('is-expanded', state.isVideoExpanded);
+    el.btnToggleVideoSize.textContent = state.isVideoExpanded ? 'Ansicht verkleinern' : 'Ansicht vergrößern';
+  });
+  el.btnVideoFullscreen.addEventListener('click', () => {
+    if (el.videoViewport.requestFullscreen) el.videoViewport.requestFullscreen().catch(() => {});
+    else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+  });
+
+  // Wellenform: klicken oder ziehen
+  const seekFromPointer = e => {
+    const rect = el.waveformContainer.getBoundingClientRect();
+    return clamp((e.clientX - rect.left) / rect.width, 0, 1) * state.audioBuffer.duration;
+  };
+  let scrubbing = false;
+  let resumeAfterScrub = false;
+  el.waveformContainer.addEventListener('pointerdown', e => {
+    if (!state.audioBuffer || e.button !== 0) return;
+    scrubbing = true;
+    resumeAfterScrub = state.isPlaying;
+    pausePlayback();
+    try { el.waveformContainer.setPointerCapture(e.pointerId); } catch (err) { /* ohne Capture weiter */ }
+    seekTo(seekFromPointer(e));
+  });
+  el.waveformContainer.addEventListener('pointermove', e => {
+    if (scrubbing) seekTo(seekFromPointer(e));
+  });
+  ['pointerup', 'pointercancel'].forEach(type => el.waveformContainer.addEventListener(type, () => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    if (resumeAfterScrub) startPlayback();
+  }));
+
+  // Transport
+  const skip = sec => seekTo(getCurrentPlaybackPosition() + sec);
+  el.btnPlayPause.addEventListener('click', togglePlayback);
+  el.btnStop.addEventListener('click', stopPlayback);
+  el.btnSkipBack.addEventListener('click', () => skip(-5));
+  el.btnSkipForward.addEventListener('click', () => skip(5));
+  el.btnLoop.addEventListener('click', () => {
+    rebasePosition();
+    state.isLooping = !state.isLooping;
+    el.loopStatusText.textContent = state.isLooping ? 'AN' : 'AUS';
+    el.btnLoop.classList.toggle('glass-pill-active', state.isLooping);
+    el.btnLoop.setAttribute('aria-pressed', String(state.isLooping));
+    if (sourceNode) sourceNode.loop = state.isLooping;
+    refreshLiveFades();
+  });
+
+  // Tastatur: Leertaste = Play/Pause, Pfeile = ±5 s (nicht in Reglern und Feldern)
+  window.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !state.audioBuffer) return;
+    if (e.target.closest('input, select, textarea, button, [role="button"]')) return;
+    if (e.code === 'Space') togglePlayback();
+    else if (e.code === 'ArrowLeft') skip(-5);
+    else if (e.code === 'ArrowRight') skip(5);
+    else return;
+    e.preventDefault();
+  });
+
+  // A/B-Vergleich
+  el.btnBypass.addEventListener('click', () => {
+    setBypass(!state.isBypassed);
+    showToast(state.isBypassed ? 'A/B-Vergleich: Original ohne Effekte' : 'A/B-Vergleich: bearbeitete Version',
+      state.isBypassed ? '🎧' : '🎛️');
+  });
+
+  // Lautstärke
+  el.volumeSlider.addEventListener('input', () => setVolume(Number(el.volumeSlider.value)));
+  document.querySelectorAll('.vol-preset').forEach(btn => {
+    btn.addEventListener('click', () => setVolume(Number(btn.dataset.vol)));
+  });
+  el.limiterToggle.addEventListener('change', () => {
+    state.limiterEnabled = el.limiterToggle.checked;
+    applyAllParameters();
+  });
+
+  // Tonhöhe & Tempo
+  el.modeCoupledBtn.addEventListener('click', () => setPitchMode(true));
+  el.modeIndependentBtn.addEventListener('click', () => setPitchMode(false));
+  el.pitchSlider.addEventListener('input', () => setPitch(parseFloat(el.pitchSlider.value)));
+  el.speedSlider.addEventListener('input', () => setSpeed(parseFloat(el.speedSlider.value)));
+  document.querySelectorAll('.pitch-preset').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const p = presetValues(btn);
+      if (!(await setPitchMode(p.coupled))) return;
+      state.pitchSemitones = p.pitch;
+      state.speedRate = p.speed;
+      setReverb(p.reverb);
+    });
+  });
+
+  // EQ
+  ['macroBass', 'macroTreble'].forEach(key => {
+    const slider = el[`${key}Slider`];
+    slider.addEventListener('input', () => setMacro(key, parseFloat(slider.value)));
+  });
+  el.eqPresetSelect.addEventListener('change', () => {
+    const preset = EQ_PRESETS[el.eqPresetSelect.value];
+    if (preset) setEqValues(preset);
+  });
+
+  // Effekte & Fades
+  el.panSlider.addEventListener('input', () => setPan(parseFloat(el.panSlider.value)));
+  el.reverbSlider.addEventListener('input', () => setReverb(Number(el.reverbSlider.value)));
+  el.delaySlider.addEventListener('input', () => setDelay(Number(el.delaySlider.value)));
+  [['fadeInInput', 'fadeInSec'], ['fadeOutInput', 'fadeOutSec']].forEach(([id, key]) => {
+    el[id].addEventListener('input', () => readFade(el[id], key));
+    el[id].addEventListener('change', () => { el[id].value = state[key]; });
+  });
+
+  // Resets & Export
+  el.btnResetVolume.addEventListener('click', resets.volume);
+  el.btnResetPitch.addEventListener('click', resets.pitch);
+  el.btnResetEq.addEventListener('click', resets.eq);
+  el.btnResetFx.addEventListener('click', resets.fx);
+  el.btnResetAll.addEventListener('click', () => {
+    Object.values(resets).forEach(reset => reset());
+    setBypass(false);
+    showToast('Alle Regler wurden auf Standard zurückgesetzt.', '↺');
+  });
+  el.btnExportWav.addEventListener('click', exportWav);
+})();
+  </script>
+</body>
+</html>
