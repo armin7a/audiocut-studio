@@ -6,6 +6,12 @@
   <title>AudioCut Player – Wiedergabelisten im Browser</title>
   <meta name="description" content="Eigene Audio- und Videodateien hochladen und mit Wiedergabelisten abspielen. Alles bleibt auf deinem Gerät." />
   <meta name="theme-color" content="#7d92a6" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="AudioCut" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232a3a50'/%3E%3Cpath d='M7 13v6M12 8v16M17 11v10M22 6v20M27 13v6' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -261,6 +267,7 @@
       <nav class="actions" aria-label="Bereiche">
         <a class="pill" href="./index.html">🎚 Editor</a>
         <a class="pill active" href="./player.html" aria-current="page">▶ Player</a>
+        <button id="btnInstall" class="pill" type="button" hidden title="Als App auf diesem Gerät installieren – funktioniert dann auch offline">⬇ Als App installieren</button>
         <button id="btnUploadFiles" class="pill" type="button">⬆ Dateien hochladen</button>
         <button id="btnUploadFolder" class="pill" type="button" title="Lädt alle Audio-/Videodateien eines Ordners und legt eine Wiedergabeliste dafür an">📁 Ordner hochladen</button>
       </nav>
@@ -361,6 +368,7 @@
   <audio id="audio" preload="auto"></audio>
 
   <script src="./effects.js"></script>
+  <script src="./app.js"></script>
   <script src="./covers.js"></script>
   <script src="./library.js"></script>
   <script>

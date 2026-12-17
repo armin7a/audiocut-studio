@@ -6,6 +6,12 @@
   <title>AudioCut Studio – Equalizer, Pitch &amp; Tempo im Browser</title>
   <meta name="description" content="Kostenloser Audio-Editor im Browser: 10-Band-Equalizer, Tonhöhe und Tempo, Lautstärke bis 500 %, Hall, Echo, Fades und WAV-Export. Dateien bleiben auf deinem Gerät." />
   <meta name="theme-color" content="#7d92a6" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="AudioCut" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232a3a50'/%3E%3Cpath d='M7 13v6M12 8v16M17 11v10M22 6v20M27 13v6' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
   <style>
     :root {
@@ -361,6 +367,9 @@
 
       <!-- Global Glass Pill Actions -->
       <div class="flex flex-wrap items-center gap-2.5">
+        <button id="btnInstall" hidden class="glass-pill-btn px-4 py-2 rounded-full text-xs font-semibold" title="Als App auf diesem Gerät installieren – funktioniert dann auch offline">
+          ⬇ Als App installieren
+        </button>
         <a href="./player.html" class="glass-pill-btn glass-pill-active px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2" title="Zum Player mit deinen Wiedergabelisten">
           ▶ Player öffnen
         </a>
@@ -895,6 +904,7 @@
   </footer>
 
   <script src="./effects.js"></script>
+  <script src="./app.js"></script>
   <script src="./covers.js"></script>
   <script src="./library.js"></script>
   <script>
